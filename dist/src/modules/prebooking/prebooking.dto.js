@@ -129,6 +129,12 @@ __decorate([
     (0, class_validator_1.IsBoolean)(),
     __metadata("design:type", Boolean)
 ], FieldDeliverDto.prototype, "paymentReceived", void 0);
+__decorate([
+    (0, class_transformer_1.Transform)(trim),
+    (0, class_validator_1.IsString)(),
+    (0, class_validator_1.Matches)(/^\d{6}$/, { message: 'Enter the 6-digit OTP from the customer' }),
+    __metadata("design:type", String)
+], FieldDeliverDto.prototype, "otp", void 0);
 class ReasonDto {
 }
 exports.ReasonDto = ReasonDto;

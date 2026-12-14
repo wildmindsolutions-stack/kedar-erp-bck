@@ -25,6 +25,7 @@ export declare class AssignExecutiveDto {
 }
 export declare class FieldDeliverDto {
     paymentReceived?: boolean;
+    otp: string;
 }
 export declare class ReasonDto {
     reason?: string;

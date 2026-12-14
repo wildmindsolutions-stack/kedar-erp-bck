@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.env
+.env.*
+!.env.production.example
+coverage
+test
+*.md
+scripts
+tmp
+*.log
+.DS_Store

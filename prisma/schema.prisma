@@ -247,6 +247,12 @@ model PreBooking {
   lastFailReason String?        @map("last_fail_reason")
   cancelReason String?          @map("cancel_reason")
   deliveredAt  DateTime?        @map("delivered_at")
+  /// Customer SMS OTP required before field delivery can be confirmed
+  deliveryOtpHash      String?   @map("delivery_otp_hash")
+  deliveryOtpExpiresAt DateTime? @map("delivery_otp_expires_at")
+  deliveryOtpSentAt    DateTime? @map("delivery_otp_sent_at")
+  deliveryOtpAttempts  Int       @default(0) @map("delivery_otp_attempts")
+  deliveryVerifiedAt   DateTime? @map("delivery_verified_at")
   createdAt    DateTime         @default(now()) @map("created_at")
   updatedAt    DateTime         @updatedAt @map("updated_at")
   customer     Customer?        @relation(fields: [customerId], references: [id])

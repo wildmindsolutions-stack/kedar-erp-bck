@@ -18,6 +18,9 @@ export declare class PreBookingController {
         unit: string;
         unitName: string;
         imageUrl: string | null;
+        gstRate: number;
+        stock: number;
+        inStock: boolean;
     }[]>;
     checkPincode(pincode: string): Promise<{
         serviceable: boolean;

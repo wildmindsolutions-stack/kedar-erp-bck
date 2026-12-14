@@ -1,8 +1,30 @@
-# Backend deployment (Render)
+# Backend deployment
+
+**Preferred for this project:** AWS Lightsail (API + Postgres in Docker) + Vercel frontends.  
+See **[deploy/AWS-LIGHTSAIL.md](deploy/AWS-LIGHTSAIL.md)** for the full step-by-step.
+
+Quick start on a Docker host:
+
+```bash
+cp .env.production.example .env.production
+# edit secrets
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+curl http://127.0.0.1:3001/api/health
+```
+
+Bootstrap first admin (from a machine that can reach the DB, or `docker compose exec api`):
+
+```bash
+BOOTSTRAP_PASSWORD='your-strong-password' node scripts/bootstrap-admin.mjs
+```
+
+---
+
+## Legacy: Render
 
 ## Root cause of `Cannot POST /api/store/auth/login` (404)
 
-The live API at `https://kedar-erp-bck.onrender.com` is running an **older build** that does not include the **Store module** (`/api/store/*` routes). CORS works (`/api/health` responds), but store auth was never deployed.
+The live API at `https://kedar-erp-bck.onrender.com` may be running an **older build** that does not include the **Store** or **Pre-booking** modules. CORS can look fine (`/api/health` responds) while `/api/store/*` and `/api/prebook/*` return 404 until you redeploy this repo.
 
 ## Fix: redeploy latest backend
 
@@ -10,48 +32,85 @@ The live API at `https://kedar-erp-bck.onrender.com` is running an **older build
 
 | Setting | Value |
 |---------|--------|
-| **Root Directory** | `backend` (if repo is the monorepo) or `.` (if backend-only repo) |
-| **Build Command** | `npm install && npm run build` |
+| **Root Directory** | `kedar-erp-bck` (monorepo) or `.` (backend-only repo) |
+| **Build Command** | `npm ci && npx prisma generate && npm run build` |
 | **Start Command** | `npm run start:prod` |
+| **Instance** | Paid always-on (Starter or higher). Free tier sleeps and breaks pre-booking + the delivery board. |
 
-`start:prod` runs `prisma migrate deploy` then starts the server.
+`start:prod` runs `prisma migrate deploy` then `node dist/src/main.js`.
+
+Do **not** set `REDIS_URL` — Redis/Bull are unused. Do **not** use `prisma db push` in production.
 
 ### Required env vars
 
 ```
-DATABASE_URL=...
-DIRECT_URL=...
-JWT_SECRET=...
+DATABASE_URL=...          # Neon pooled URL (?sslmode=require)
+DIRECT_URL=...            # Neon direct URL for migrations
+JWT_SECRET=...            # openssl rand -hex 32  (required; no default)
 JWT_EXPIRES_IN=7d
 FRONTEND_URL=https://kedar-erp.vercel.app,https://kedar-foundation.vercel.app,https://www.kedarfoundation.com,https://kedarfoundation.com
 COMPANY_GSTIN=...
 COMPANY_NAME=Kedar Enterprise
 COMPANY_STATE=Gujarat
-PORT=10000
+NODE_ENV=production
 ```
+
+`FRONTEND_URL` is a comma-separated list of browser origins (no trailing slashes). Include every ERP and Foundation domain (apex + www + Vercel previews you care about).
+
+Leave `PORT` to Render. Local default is `3001`.
 
 ### After deploy — verify routes
 
 ```bash
 curl https://kedar-erp-bck.onrender.com/api/health
 curl https://kedar-erp-bck.onrender.com/api/store/products
+curl https://kedar-erp-bck.onrender.com/api/prebook/products
 ```
 
-Both should return JSON (not 404).
+All three should return JSON (not 404).
 
-### Foundation site (Vercel)
+### Foundation + ERP sites (Vercel)
+
+Two Vercel projects, each with Root Directory set to its folder:
 
 ```
 NEXT_PUBLIC_API_URL=https://kedar-erp-bck.onrender.com/api
 ```
 
-Redeploy Vercel after changing env vars.
+Redeploy Vercel after changing env vars (the value is baked in at build time).
 
-## Migrations
+### Delivery OTP (AWS SNS)
 
-Migration `20260711100000_add_foundation_store` creates:
+Field delivery requires a **6-digit SMS OTP** sent to the customer phone:
 
-- `foundation_accounts` — website customer login
-- `customer_notifications` — order update bell
+1. Executive taps **Out for Delivery** → OTP SMS is sent.
+2. At the door, customer shares the OTP.
+3. Executive enters OTP on **Mark Delivered** (Resend available).
 
-Push this migration to GitHub before redeploying Render.
+On Lightsail / AWS set:
+
+```
+SMS_PROVIDER=sns
+AWS_REGION=ap-south-1
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...
+SNS_SENDER_ID=KEDAR   # optional; India needs DLT / sender registration
+```
+
+Locally use `SMS_PROVIDER=console` — the code is logged in the API console and returned as `devCode` for testing.
+
+### Before first real orders
+
+1. Seed at least one active **delivery area** with real pincodes (empty areas → every pincode is rejected).
+2. Rotate any demo / seed passwords.
+3. Confirm migrations through `20261210120000_delivery_otp` are applied (`npx prisma migrate status`).
+4. For production SMS, complete SNS / India sender registration before relying on OTP delivery.
+
+## Migrations of note
+
+| Migration | Purpose |
+|-----------|---------|
+| `20260711100000_add_foundation_store` | Website login + customer notifications |
+| `20261027100000_add_prebooking` | Pre-booking tables |
+| `20261031100000_add_delivery_areas` | Delivery areas / supervisors |
+| `20261031120000_prebooking_fulfilment` | Delivery fulfilment fields |

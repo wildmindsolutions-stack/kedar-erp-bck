@@ -118,6 +118,12 @@ export class FieldDeliverDto {
   @IsOptional()
   @IsBoolean()
   paymentReceived?: boolean;
+
+  /** 6-digit customer OTP required to confirm delivery */
+  @Transform(trim)
+  @IsString()
+  @Matches(/^\d{6}$/, { message: 'Enter the 6-digit OTP from the customer' })
+  otp: string;
 }
 
 export class ReasonDto {

@@ -26,6 +26,7 @@ const customer_notifications_module_1 = require("./modules/customer-notification
 const store_module_1 = require("./modules/store/store.module");
 const prebooking_module_1 = require("./modules/prebooking/prebooking.module");
 const delivery_areas_module_1 = require("./modules/delivery-areas/delivery-areas.module");
+const sms_module_1 = require("./modules/sms/sms.module");
 let AppModule = class AppModule {
 };
 exports.AppModule = AppModule;
@@ -34,6 +35,7 @@ exports.AppModule = AppModule = __decorate([
         imports: [
             config_1.ConfigModule.forRoot({ isGlobal: true }),
             prisma_module_1.PrismaModule,
+            sms_module_1.SmsModule,
             notifications_module_1.NotificationsModule,
             customer_notifications_module_1.CustomerNotificationsModule,
             auth_module_1.AuthModule,

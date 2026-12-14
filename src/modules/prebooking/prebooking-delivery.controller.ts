@@ -59,6 +59,12 @@ export class PreBookingDeliveryController {
     return this.preBookingService.markOutForDelivery(id, user);
   }
 
+  @Patch(':id/send-otp')
+  @RequirePermission(PERMISSIONS.DELIVERY_WRITE)
+  sendOtp(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.preBookingService.sendDeliveryOtp(id, user);
+  }
+
   @Patch(':id/failed')
   @RequirePermission(PERMISSIONS.DELIVERY_WRITE)
   failed(
@@ -92,6 +98,7 @@ export class PreBookingDeliveryController {
       id,
       user,
       body?.paymentReceived !== false,
+      body.otp,
     );
   }
 }

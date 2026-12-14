@@ -69,6 +69,11 @@ export declare class PreBookingAdminController {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     })[]>;
     summary(): Promise<{
         pending: number;
@@ -158,5 +163,10 @@ export declare class PreBookingAdminController {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
 }

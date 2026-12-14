@@ -5,6 +5,7 @@ import { CustomerNotificationsService } from '../customer-notifications/customer
 import { CustomersService } from '../customers/customers.service';
 import { SalesService } from '../sales/sales.service';
 import { PaymentsService } from '../payments/payments.service';
+import { SmsService } from '../sms/sms.service';
 import { CreatePreBookingDto } from './prebooking.dto';
 interface DeliveryActor {
     sub: string;
@@ -17,7 +18,10 @@ export declare class PreBookingService {
     private customersService;
     private salesService;
     private paymentsService;
-    constructor(prisma: PrismaService, notifications: NotificationsService, customerNotifications: CustomerNotificationsService, customersService: CustomersService, salesService: SalesService, paymentsService: PaymentsService);
+    private sms;
+    constructor(prisma: PrismaService, notifications: NotificationsService, customerNotifications: CustomerNotificationsService, customersService: CustomersService, salesService: SalesService, paymentsService: PaymentsService, sms: SmsService);
+    private hashDeliveryOtp;
+    private generateOtpCode;
     findProducts(): Promise<{
         id: string;
         name: string;
@@ -28,6 +32,9 @@ export declare class PreBookingService {
         unit: string;
         unitName: string;
         imageUrl: string | null;
+        gstRate: number;
+        stock: number;
+        inStock: boolean;
     }[]>;
     checkPincode(pincode: string): Promise<{
         serviceable: boolean;
@@ -201,6 +208,11 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     })[]>;
     private getOrThrow;
     private resolveCustomer;
@@ -215,7 +227,7 @@ export declare class PreBookingService {
         total: number;
     }>;
     private recordCash;
-    private fulfil;
+    private fulfilOnce;
     markDelivered(id: string, userId: string, paymentReceived: boolean): Promise<{
         supervisor: {
             id: string;
@@ -281,10 +293,18 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     private notifySupervisor;
     private scopeFor;
-    findDeliveryBoard(actor: DeliveryActor): Prisma.PrismaPromise<({
+    findDeliveryBoard(actor: DeliveryActor): Promise<{
+        deliveryOtpSentAt: Date | null;
+        deliveryVerifiedAt: Date | null;
+        deliveryOtpActive: boolean;
         supervisor: {
             id: string;
             name: string;
@@ -317,7 +337,6 @@ export declare class PreBookingService {
             id: string;
             name: string;
         } | null;
-    } & {
         id: string;
         name: string;
         createdAt: Date;
@@ -349,7 +368,10 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
-    })[]>;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpAttempts: number;
+    }[]>;
     findExecutives(actor: DeliveryActor): Prisma.PrismaPromise<{
         id: string;
         name: string;
@@ -420,6 +442,11 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     assignExecutive(id: string, executiveId: string, actor: DeliveryActor): Promise<{
         supervisor: {
@@ -486,9 +513,18 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     private getForFieldUpdate;
     markOutForDelivery(id: string, actor: DeliveryActor): Promise<{
+        devCode?: string | undefined;
+        otpSent: boolean;
+        expiresAt: Date;
+        phoneHint: string;
         supervisor: {
             id: string;
             name: string;
@@ -521,7 +557,6 @@ export declare class PreBookingService {
             id: string;
             name: string;
         } | null;
-    } & {
         id: string;
         name: string;
         createdAt: Date;
@@ -553,7 +588,20 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
+    sendDeliveryOtp(id: string, actor: DeliveryActor): Promise<{
+        devCode?: string | undefined;
+        otpSent: boolean;
+        expiresAt: Date;
+        phoneHint: string;
+    }>;
+    private issueDeliveryOtp;
+    private assertDeliveryOtp;
     failDelivery(id: string, actor: DeliveryActor, reason?: string): Promise<{
         supervisor: {
             id: string;
@@ -619,6 +667,11 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     collectCash(id: string, actor: DeliveryActor): Promise<{
         supervisor: {
@@ -685,6 +738,11 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     confirmCashHandover(id: string, actor: DeliveryActor): Promise<{
         supervisor: {
@@ -751,8 +809,13 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
-    fieldDeliver(id: string, actor: DeliveryActor, paymentReceived: boolean): Promise<{
+    fieldDeliver(id: string, actor: DeliveryActor, paymentReceived: boolean, otp: string): Promise<{
         supervisor: {
             id: string;
             name: string;
@@ -817,6 +880,11 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     cancel(id: string, reason?: string): Promise<{
         supervisor: {
@@ -883,6 +951,11 @@ export declare class PreBookingService {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     cancelByCustomer(customerId: string, bookingNo: string): Promise<{
         bookingNo: string;

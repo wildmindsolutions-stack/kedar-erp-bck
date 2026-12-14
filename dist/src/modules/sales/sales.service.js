@@ -182,7 +182,8 @@ let SalesService = class SalesService {
                     };
                 }
                 if (isTaxInclusive) {
-                    const gstRate = Number(item.product.gstRate) || 5;
+                    const rawGst = Number(item.product.gstRate);
+                    const gstRate = Number.isFinite(rawGst) ? rawGst : 5;
                     const taxable = Math.round((lineGross / (1 + gstRate / 100)) * 100) / 100;
                     const gstAmount = Math.round((lineGross - taxable) * 100) / 100;
                     let cgst = 0;

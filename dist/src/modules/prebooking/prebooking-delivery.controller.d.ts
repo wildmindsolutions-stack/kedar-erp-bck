@@ -4,7 +4,10 @@ import { JwtPayload } from '../../common/decorators/current-user.decorator';
 export declare class PreBookingDeliveryController {
     private preBookingService;
     constructor(preBookingService: PreBookingService);
-    board(user: JwtPayload): import(".prisma/client").Prisma.PrismaPromise<({
+    board(user: JwtPayload): Promise<{
+        deliveryOtpSentAt: Date | null;
+        deliveryVerifiedAt: Date | null;
+        deliveryOtpActive: boolean;
         supervisor: {
             id: string;
             name: string;
@@ -37,7 +40,6 @@ export declare class PreBookingDeliveryController {
             id: string;
             name: string;
         } | null;
-    } & {
         id: string;
         name: string;
         createdAt: Date;
@@ -69,7 +71,10 @@ export declare class PreBookingDeliveryController {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
-    })[]>;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpAttempts: number;
+    }[]>;
     executives(user: JwtPayload): import(".prisma/client").Prisma.PrismaPromise<{
         id: string;
         name: string;
@@ -140,6 +145,11 @@ export declare class PreBookingDeliveryController {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     assign(id: string, body: AssignExecutiveDto, user: JwtPayload): Promise<{
         supervisor: {
@@ -206,8 +216,17 @@ export declare class PreBookingDeliveryController {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     outForDelivery(id: string, user: JwtPayload): Promise<{
+        devCode?: string | undefined;
+        otpSent: boolean;
+        expiresAt: Date;
+        phoneHint: string;
         supervisor: {
             id: string;
             name: string;
@@ -240,7 +259,6 @@ export declare class PreBookingDeliveryController {
             id: string;
             name: string;
         } | null;
-    } & {
         id: string;
         name: string;
         createdAt: Date;
@@ -272,6 +290,17 @@ export declare class PreBookingDeliveryController {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
+    }>;
+    sendOtp(id: string, user: JwtPayload): Promise<{
+        devCode?: string | undefined;
+        otpSent: boolean;
+        expiresAt: Date;
+        phoneHint: string;
     }>;
     failed(id: string, body: ReasonDto, user: JwtPayload): Promise<{
         supervisor: {
@@ -338,6 +367,11 @@ export declare class PreBookingDeliveryController {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     collectCash(id: string, user: JwtPayload): Promise<{
         supervisor: {
@@ -404,6 +438,11 @@ export declare class PreBookingDeliveryController {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     cashHandover(id: string, user: JwtPayload): Promise<{
         supervisor: {
@@ -470,6 +509,11 @@ export declare class PreBookingDeliveryController {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
     delivered(id: string, body: FieldDeliverDto, user: JwtPayload): Promise<{
         supervisor: {
@@ -536,5 +580,10 @@ export declare class PreBookingDeliveryController {
         lastFailReason: string | null;
         cancelReason: string | null;
         deliveredAt: Date | null;
+        deliveryOtpHash: string | null;
+        deliveryOtpExpiresAt: Date | null;
+        deliveryOtpSentAt: Date | null;
+        deliveryOtpAttempts: number;
+        deliveryVerifiedAt: Date | null;
     }>;
 }

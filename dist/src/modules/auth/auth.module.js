@@ -24,7 +24,7 @@ exports.AuthModule = AuthModule = __decorate([
             jwt_1.JwtModule.registerAsync({
                 imports: [config_1.ConfigModule],
                 useFactory: (config) => ({
-                    secret: config.get('JWT_SECRET') || 'kedar-erp-secret',
+                    secret: config.getOrThrow('JWT_SECRET'),
                     signOptions: { expiresIn: config.get('JWT_EXPIRES_IN') || '7d' },
                 }),
                 inject: [config_1.ConfigService],

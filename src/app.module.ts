@@ -17,11 +17,13 @@ import { CustomerNotificationsModule } from './modules/customer-notifications/cu
 import { StoreModule } from './modules/store/store.module';
 import { PreBookingModule } from './modules/prebooking/prebooking.module';
 import { DeliveryAreasModule } from './modules/delivery-areas/delivery-areas.module';
+import { SmsModule } from './modules/sms/sms.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
+    SmsModule,
     NotificationsModule,
     CustomerNotificationsModule,
     AuthModule,

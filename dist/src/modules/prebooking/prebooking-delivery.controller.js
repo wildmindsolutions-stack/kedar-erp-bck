@@ -40,6 +40,9 @@ let PreBookingDeliveryController = class PreBookingDeliveryController {
     outForDelivery(id, user) {
         return this.preBookingService.markOutForDelivery(id, user);
     }
+    sendOtp(id, user) {
+        return this.preBookingService.sendDeliveryOtp(id, user);
+    }
     failed(id, body, user) {
         return this.preBookingService.failDelivery(id, user, body?.reason);
     }
@@ -50,7 +53,7 @@ let PreBookingDeliveryController = class PreBookingDeliveryController {
         return this.preBookingService.confirmCashHandover(id, user);
     }
     delivered(id, body, user) {
-        return this.preBookingService.fieldDeliver(id, user, body?.paymentReceived !== false);
+        return this.preBookingService.fieldDeliver(id, user, body?.paymentReceived !== false, body.otp);
     }
 };
 exports.PreBookingDeliveryController = PreBookingDeliveryController;
@@ -99,6 +102,15 @@ __decorate([
     __metadata("design:paramtypes", [String, Object]),
     __metadata("design:returntype", void 0)
 ], PreBookingDeliveryController.prototype, "outForDelivery", null);
+__decorate([
+    (0, common_1.Patch)(':id/send-otp'),
+    (0, require_permission_decorator_1.RequirePermission)(permissions_1.PERMISSIONS.DELIVERY_WRITE),
+    __param(0, (0, common_1.Param)('id')),
+    __param(1, (0, current_user_decorator_1.CurrentUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", void 0)
+], PreBookingDeliveryController.prototype, "sendOtp", null);
 __decorate([
     (0, common_1.Patch)(':id/failed'),
     (0, require_permission_decorator_1.RequirePermission)(permissions_1.PERMISSIONS.DELIVERY_WRITE),

@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { createHash, randomInt } from 'crypto';
 import { PreBookingStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -11,6 +12,7 @@ import { CustomerNotificationsService } from '../customer-notifications/customer
 import { CustomersService } from '../customers/customers.service';
 import { SalesService } from '../sales/sales.service';
 import { PaymentsService } from '../payments/payments.service';
+import { SmsService } from '../sms/sms.service';
 import {
   getCustomerOutstanding,
   getFinancialYear,
@@ -25,6 +27,9 @@ import {
 import { CreatePreBookingDto } from './prebooking.dto';
 
 const MAX_OPEN_BOOKINGS = 5;
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -62,7 +67,19 @@ export class PreBookingService {
     private customersService: CustomersService,
     private salesService: SalesService,
     private paymentsService: PaymentsService,
+    private sms: SmsService,
   ) {}
+
+  private hashDeliveryOtp(bookingId: string, code: string) {
+    const pepper = process.env.OTP_PEPPER || process.env.JWT_SECRET || 'otp';
+    return createHash('sha256')
+      .update(`${bookingId}:${code}:${pepper}`)
+      .digest('hex');
+  }
+
+  private generateOtpCode() {
+    return String(randomInt(100000, 1000000));
+  }
 
   /** Public catalogue: products flagged for website pre-booking. */
   async findProducts() {
@@ -71,42 +88,60 @@ export class PreBookingService {
       include: { unit: true, category: true },
       orderBy: [{ category: { name: 'desc' } }, { name: 'asc' }],
     });
-    return products.map((p) => ({
-      id: p.id,
-      name: p.name,
-      category: p.category.name,
-      packSize: p.packSize,
-      description: p.description,
-      price: Number(p.price),
-      unit: p.unit.symbol,
-      unitName: p.unit.name,
-      imageUrl: p.imageUrl,
-    }));
+    return Promise.all(
+      products.map(async (p) => {
+        const stock = await getProductStock(this.prisma, p.id);
+        const gstRate = Number(p.gstRate);
+        return {
+          id: p.id,
+          name: p.name,
+          category: p.category.name,
+          packSize: p.packSize,
+          description: p.description,
+          price: Number(p.price),
+          unit: p.unit.symbol,
+          unitName: p.unit.name,
+          imageUrl: p.imageUrl,
+          gstRate: Number.isFinite(gstRate) ? gstRate : 5,
+          stock,
+          inStock: stock > 0,
+        };
+      }),
+    );
   }
 
-  /** Active areas decide where we deliver; with none set up yet, nothing is refused. */
+  /** Only pincodes listed on an active delivery area are serviceable. */
   async checkPincode(pincode: string) {
     const area = await this.prisma.deliveryArea.findFirst({
       where: { isActive: true, pincodes: { has: pincode ?? '' } },
       select: { id: true, name: true, supervisorId: true },
     });
     if (area) return { serviceable: true, area: area.name, areaRecord: area };
-    const activeAreas = await this.prisma.deliveryArea.count({
-      where: { isActive: true },
-    });
-    return { serviceable: activeAreas === 0, area: null, areaRecord: null };
+    return { serviceable: false, area: null, areaRecord: null };
   }
 
   async create(customerId: string, dto: CreatePreBookingDto) {
     if (dto.website)
       throw new BadRequestException('Unable to submit pre-booking');
 
-    const openBookings = await this.prisma.preBooking.count({
-      where: { customerId, status: { in: ['PENDING', 'CONFIRMED'] } },
+    const accountCustomer = await this.prisma.customer.findFirst({
+      where: { id: customerId, isDeleted: false, isActive: true },
+      select: { id: true, phone: true },
     });
-    if (openBookings >= MAX_OPEN_BOOKINGS) {
+    if (!accountCustomer) {
+      throw new BadRequestException('Customer account not found');
+    }
+
+    const phone = normalizePhone(dto.phone);
+    if (!phone) {
+      throw new BadRequestException('Enter a valid 10-digit mobile number.');
+    }
+    if (
+      accountCustomer.phone &&
+      normalizePhone(accountCustomer.phone) !== phone
+    ) {
       throw new BadRequestException(
-        'You already have several open pre-bookings. Please wait for delivery or call us.',
+        'Phone number must match the mobile number on your account.',
       );
     }
 
@@ -133,7 +168,17 @@ export class PreBookingService {
       );
     }
 
-    // Prices always come from the ERP, 5% tax included directly
+    for (const p of products) {
+      const qty = qtyByProduct.get(p.id)!;
+      const stock = await getProductStock(this.prisma, p.id);
+      if (stock < qty) {
+        throw new BadRequestException(
+          `${p.name} has only ${Math.max(0, Math.floor(stock))} in stock. Please reduce the quantity.`,
+        );
+      }
+    }
+
+    // Prices always come from the ERP (shelf price includes GST)
     const items = products.map((p) => {
       const qty = qtyByProduct.get(p.id)!;
       const rate = Number(p.price);
@@ -159,17 +204,44 @@ export class PreBookingService {
     }
 
     const booking = await this.prisma.$transaction(async (tx) => {
+      const openBookings = await tx.preBooking.count({
+        where: { customerId, status: { in: ['PENDING', 'CONFIRMED'] } },
+      });
+      if (openBookings >= MAX_OPEN_BOOKINGS) {
+        throw new BadRequestException(
+          'You already have several open pre-bookings. Please wait for delivery or call us.',
+        );
+      }
+
       const fy = getFinancialYear();
+      let nextNum: number;
       const seq = await tx.$queryRaw<{ last_number: number }[]>`
         SELECT last_number FROM pre_booking_sequences WHERE financial_year = ${fy} FOR UPDATE
       `;
 
-      let nextNum: number;
       if (!seq.length) {
-        await tx.preBookingSequence.create({
-          data: { financialYear: fy, lastNumber: 1 },
-        });
-        nextNum = 1;
+        try {
+          await tx.preBookingSequence.create({
+            data: { financialYear: fy, lastNumber: 1 },
+          });
+          nextNum = 1;
+        } catch (err) {
+          if (
+            err instanceof Prisma.PrismaClientKnownRequestError &&
+            err.code === 'P2002'
+          ) {
+            const again = await tx.$queryRaw<{ last_number: number }[]>`
+              SELECT last_number FROM pre_booking_sequences WHERE financial_year = ${fy} FOR UPDATE
+            `;
+            nextNum = (again[0]?.last_number ?? 0) + 1;
+            await tx.preBookingSequence.update({
+              where: { financialYear: fy },
+              data: { lastNumber: nextNum },
+            });
+          } else {
+            throw err;
+          }
+        }
       } else {
         nextNum = seq[0].last_number + 1;
         await tx.preBookingSequence.update({
@@ -182,7 +254,7 @@ export class PreBookingService {
         data: {
           bookingNo: `PB/${fy}/${String(nextNum).padStart(4, '0')}`,
           name: dto.name,
-          phone: dto.phone,
+          phone,
           email: dto.email,
           address: dto.address,
           city: dto.city,
@@ -204,7 +276,7 @@ export class PreBookingService {
       module: 'sales',
       type: 'PREBOOKING_RECEIVED',
       title: 'New Website Pre-booking',
-      message: `${booking.bookingNo}: ${booking.name} (${booking.city} ${booking.pincode}) pre-booked ₹${subtotal.toLocaleString('en-IN')} — cash on delivery (5% GST included)`,
+      message: `${booking.bookingNo}: ${booking.name} (${booking.city} ${booking.pincode}) pre-booked ₹${subtotal.toLocaleString('en-IN')} — cash on delivery (GST included)`,
       refId: booking.id,
       link: `/sales/pre-bookings?highlight=${booking.id}`,
     });
@@ -354,65 +426,87 @@ export class PreBookingService {
 
   /** Paperwork only: delivery has already handled stock and the customer ledger. */
   async generateInvoice(id: string, userId: string, withGst: boolean = true) {
-    const booking = await this.getOrThrow(id);
-    if (booking.salesOrder?.invoice) {
-      return {
-        invoiceId: booking.salesOrder.invoice.id,
-        invoiceNo: booking.salesOrder.invoice.invoiceNo,
-        total: Number(booking.salesOrder.invoice.total),
-      };
-    }
-    if (booking.status !== 'DELIVERED') {
-      throw new BadRequestException(
-        'Invoices are generated after the order is delivered',
-      );
-    }
+    // Serialize concurrent "Generate invoice" clicks for the same booking.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
 
-    const customerId =
-      booking.customerId ?? (await this.resolveCustomer(booking, userId));
-
-    let orderId = booking.salesOrderId;
-    if (!orderId) {
-      const order = await this.salesService.createOrder({
-        customerId,
-        orderDate: new Date().toISOString().slice(0, 10),
-        notes: `Pre-booking ${booking.bookingNo} — cash on delivery${booking.notes ? `\n${booking.notes}` : ''}`,
-        items: booking.items.map((i) => ({
-          productId: i.productId,
-          qty: Number(i.qty),
-          rate: Number(i.rate),
-        })),
-        createdBy: userId,
-        sourceMessage: `Invoice raised for pre-booking ${booking.bookingNo} (${booking.name})`,
-      });
-      orderId = order.id;
-      await this.prisma.preBooking.update({
+      const booking = await tx.preBooking.findUnique({
         where: { id },
-        data: { customerId, salesOrderId: orderId },
+        include: BOOKING_INCLUDE,
       });
-    }
+      if (!booking) throw new NotFoundException('Pre-booking not found');
 
-    const invoice = await this.salesService.confirmOrder(orderId, userId, {
-      withGst,
-      taxInclusive: true,
-      buyerState: booking.state,
-      fulfilled: Boolean(booking.stockDeductedAt),
+      if (booking.salesOrder?.invoice) {
+        return {
+          invoiceId: booking.salesOrder.invoice.id,
+          invoiceNo: booking.salesOrder.invoice.invoiceNo,
+          total: Number(booking.salesOrder.invoice.total),
+        };
+      }
+      if (booking.status !== 'DELIVERED') {
+        throw new BadRequestException(
+          'Invoices are generated after the order is delivered',
+        );
+      }
+
+      const customerId =
+        booking.customerId ?? (await this.resolveCustomer(booking, userId));
+
+      let orderId = booking.salesOrderId;
+      if (!orderId) {
+        const order = await this.salesService.createOrder({
+          customerId,
+          orderDate: new Date().toISOString().slice(0, 10),
+          notes: `Pre-booking ${booking.bookingNo} — cash on delivery${booking.notes ? `\n${booking.notes}` : ''}`,
+          items: booking.items.map((i) => ({
+            productId: i.productId,
+            qty: Number(i.qty),
+            rate: Number(i.rate),
+          })),
+          createdBy: userId,
+          sourceMessage: `Invoice raised for pre-booking ${booking.bookingNo} (${booking.name})`,
+        });
+        orderId = order.id;
+        await tx.preBooking.update({
+          where: { id },
+          data: { customerId, salesOrderId: orderId },
+        });
+      }
+
+      const fresh = await tx.preBooking.findUnique({
+        where: { id },
+        include: BOOKING_INCLUDE,
+      });
+      if (fresh?.salesOrder?.invoice) {
+        return {
+          invoiceId: fresh.salesOrder.invoice.id,
+          invoiceNo: fresh.salesOrder.invoice.invoiceNo,
+          total: Number(fresh.salesOrder.invoice.total),
+        };
+      }
+
+      const invoice = await this.salesService.confirmOrder(orderId, userId, {
+        withGst,
+        taxInclusive: true,
+        buyerState: booking.state,
+        fulfilled: Boolean(booking.stockDeductedAt),
+      });
+
+      // Older bookings delivered before delivery handled the ledger
+      if (!booking.stockDeductedAt && booking.paymentReceived) {
+        await this.recordCash(
+          { ...booking, customerId },
+          userId,
+          invoice.invoiceNo,
+        );
+      }
+
+      return {
+        invoiceId: invoice.id,
+        invoiceNo: invoice.invoiceNo,
+        total: Number(invoice.total),
+      };
     });
-
-    // Older bookings delivered before delivery handled the ledger
-    if (!booking.stockDeductedAt && booking.paymentReceived) {
-      await this.recordCash(
-        { ...booking, customerId },
-        userId,
-        invoice.invoiceNo,
-      );
-    }
-
-    return {
-      invoiceId: invoice.id,
-      invoiceNo: invoice.invoiceNo,
-      total: Number(invoice.total),
-    };
   }
 
   private async recordCash(
@@ -424,6 +518,15 @@ export class PreBookingService {
     reference?: string,
   ) {
     if (!booking.customerId) return;
+    const existing = await this.prisma.payment.findFirst({
+      where: {
+        customerId: booking.customerId,
+        reference: booking.bookingNo,
+      },
+      select: { id: true },
+    });
+    if (existing) return;
+
     const outstanding = await getCustomerOutstanding(
       this.prisma,
       booking.customerId,
@@ -441,15 +544,27 @@ export class PreBookingService {
     });
   }
 
-  /** Delivery always moves stock and bills the customer, invoice or not. */
-  private async fulfil(booking: BookingWithItems, userId: string) {
-    const customerId =
-      booking.customerId ?? (await this.resolveCustomer(booking, userId));
+  /**
+   * Delivery moves stock and bills the customer once.
+   * Caller must already hold the booking claim (status flipped or stock claim).
+   */
+  private async fulfilOnce(
+    booking: BookingWithItems,
+    userId: string,
+    customerId: string,
+  ) {
     if (booking.stockDeductedAt || booking.salesOrder?.invoice) {
-      return customerId;
+      return;
     }
-    await this.prisma.$transaction([
-      this.prisma.stockLedger.createMany({
+
+    await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.preBooking.updateMany({
+        where: { id: booking.id, stockDeductedAt: null },
+        data: { customerId, stockDeductedAt: new Date() },
+      });
+      if (claim.count === 0) return;
+
+      await tx.stockLedger.createMany({
         data: booking.items.map((i) => ({
           productId: i.productId,
           qtyChange: -Number(i.qty),
@@ -458,8 +573,8 @@ export class PreBookingService {
           notes: `Delivered ${booking.bookingNo}`,
           createdBy: userId,
         })),
-      }),
-      this.prisma.customerLedger.create({
+      });
+      await tx.customerLedger.create({
         data: {
           customerId,
           amount: booking.total,
@@ -467,38 +582,45 @@ export class PreBookingService {
           refId: booking.id,
           notes: `Pre-booking ${booking.bookingNo} delivered`,
         },
-      }),
-      this.prisma.preBooking.update({
-        where: { id: booking.id },
-        data: { customerId, stockDeductedAt: new Date() },
-      }),
-    ]);
-    return customerId;
+      });
+    });
   }
 
   async markDelivered(id: string, userId: string, paymentReceived: boolean) {
-    const booking = await this.getOrThrow(id);
-    if (booking.status !== 'CONFIRMED') {
+    const existing = await this.getOrThrow(id);
+    if (existing.status === 'DELIVERED') {
+      return existing;
+    }
+    if (existing.status !== 'CONFIRMED') {
       throw new BadRequestException(
         'Only confirmed pre-bookings can be marked delivered',
       );
     }
 
-    const customerId = await this.fulfil(booking, userId);
-    if (paymentReceived) {
-      await this.recordCash({ ...booking, customerId }, userId);
-    }
+    const customerId =
+      existing.customerId ?? (await this.resolveCustomer(existing, userId));
 
-    const updated = await this.prisma.preBooking.update({
-      where: { id },
+    const claim = await this.prisma.preBooking.updateMany({
+      where: { id, status: 'CONFIRMED' },
       data: {
         status: 'DELIVERED',
         deliveredAt: new Date(),
         paymentReceived,
         lastFailReason: null,
+        customerId,
       },
-      include: BOOKING_INCLUDE,
     });
+    if (claim.count === 0) {
+      return this.getOrThrow(id);
+    }
+
+    const booking = await this.getOrThrow(id);
+    await this.fulfilOnce(booking, userId, customerId);
+    if (paymentReceived) {
+      await this.recordCash({ ...booking, customerId }, userId);
+    }
+
+    const updated = await this.getOrThrow(id);
     await this.tellCustomer(
       updated,
       'PREBOOKING_DELIVERED',
@@ -536,8 +658,8 @@ export class PreBookingService {
     return {};
   }
 
-  findDeliveryBoard(actor: DeliveryActor) {
-    return this.prisma.preBooking.findMany({
+  async findDeliveryBoard(actor: DeliveryActor) {
+    const rows = await this.prisma.preBooking.findMany({
       where: {
         ...this.scopeFor(actor),
         status: { in: ['CONFIRMED', 'DELIVERED'] },
@@ -545,6 +667,18 @@ export class PreBookingService {
       include: BOOKING_INCLUDE,
       orderBy: { confirmedAt: 'desc' },
     });
+    const now = Date.now();
+    return rows.map((b) => ({
+      ...b,
+      deliveryOtpSentAt: b.deliveryOtpSentAt,
+      deliveryVerifiedAt: b.deliveryVerifiedAt,
+      deliveryOtpActive: Boolean(
+        b.deliveryOtpHash &&
+          b.deliveryOtpExpiresAt &&
+          b.deliveryOtpExpiresAt.getTime() > now &&
+          !b.deliveryVerifiedAt,
+      ),
+    }));
   }
 
   findExecutives(actor: DeliveryActor) {
@@ -679,7 +813,110 @@ export class PreBookingService {
       'Out for Delivery',
       `Your pre-booking ${booking.bookingNo} is on the way. Please keep ₹${Number(booking.total).toLocaleString('en-IN')} cash ready.`,
     );
-    return updated;
+    // Customer must share this OTP with the executive at the door.
+    const otp = await this.issueDeliveryOtp(updated);
+    return { ...updated, ...otp };
+  }
+
+  /**
+   * Sends (or resends) a 6-digit OTP to the booking phone.
+   * Required before field delivery can be confirmed.
+   */
+  async sendDeliveryOtp(id: string, actor: DeliveryActor) {
+    const booking = await this.getForFieldUpdate(id, actor);
+    if (booking.status !== 'CONFIRMED') {
+      throw new BadRequestException('OTP can only be sent for open deliveries');
+    }
+    if (!booking.outForDeliveryAt) {
+      await this.prisma.preBooking.update({
+        where: { id },
+        data: { outForDeliveryAt: new Date() },
+      });
+    }
+    return this.issueDeliveryOtp(await this.getOrThrow(id));
+  }
+
+  private async issueDeliveryOtp(booking: BookingWithItems) {
+    if (
+      booking.deliveryOtpSentAt &&
+      Date.now() - booking.deliveryOtpSentAt.getTime() < OTP_RESEND_COOLDOWN_MS
+    ) {
+      const waitSec = Math.ceil(
+        (OTP_RESEND_COOLDOWN_MS -
+          (Date.now() - booking.deliveryOtpSentAt.getTime())) /
+          1000,
+      );
+      throw new BadRequestException(
+        `Please wait ${waitSec}s before resending the OTP`,
+      );
+    }
+
+    const code = this.generateOtpCode();
+    const expiresAt = new Date(Date.now() + OTP_TTL_MS);
+    await this.prisma.preBooking.update({
+      where: { id: booking.id },
+      data: {
+        deliveryOtpHash: this.hashDeliveryOtp(booking.id, code),
+        deliveryOtpExpiresAt: expiresAt,
+        deliveryOtpSentAt: new Date(),
+        deliveryOtpAttempts: 0,
+        deliveryVerifiedAt: null,
+      },
+    });
+
+    const message = `Kedar Foundation: OTP ${code} for delivery of ${booking.bookingNo}. Share only with our delivery executive. Valid 10 min.`;
+    await this.sms.sendSms(booking.phone, message);
+    await this.tellCustomer(
+      booking,
+      'PREBOOKING_DELIVERY_OTP',
+      'Delivery OTP Sent',
+      `An OTP was sent to your phone for ${booking.bookingNo}. Share it only with our delivery executive to confirm delivery.`,
+    );
+
+    return {
+      otpSent: true,
+      expiresAt,
+      phoneHint: `******${normalizePhone(booking.phone).slice(-4)}`,
+      // Local/dev only — never returned when SNS is the live provider
+      ...(this.sms.isProdSms() ? {} : { devCode: code }),
+    };
+  }
+
+  private async assertDeliveryOtp(booking: BookingWithItems, otp: string) {
+    if (booking.deliveryVerifiedAt) return;
+
+    if (!booking.deliveryOtpHash || !booking.deliveryOtpExpiresAt) {
+      throw new BadRequestException(
+        'Send the delivery OTP to the customer first',
+      );
+    }
+    if (booking.deliveryOtpExpiresAt.getTime() < Date.now()) {
+      throw new BadRequestException('OTP expired. Please resend a new code.');
+    }
+    if (booking.deliveryOtpAttempts >= OTP_MAX_ATTEMPTS) {
+      throw new BadRequestException(
+        'Too many incorrect OTP attempts. Resend a new code.',
+      );
+    }
+
+    const ok =
+      this.hashDeliveryOtp(booking.id, otp) === booking.deliveryOtpHash;
+    if (!ok) {
+      await this.prisma.preBooking.update({
+        where: { id: booking.id },
+        data: { deliveryOtpAttempts: { increment: 1 } },
+      });
+      throw new BadRequestException('Incorrect OTP. Ask the customer again.');
+    }
+
+    await this.prisma.preBooking.update({
+      where: { id: booking.id },
+      data: {
+        deliveryVerifiedAt: new Date(),
+        deliveryOtpHash: null,
+        deliveryOtpExpiresAt: null,
+      },
+    });
   }
 
   /** Customer not home, refused, etc: the order stays open for another attempt. */
@@ -696,6 +933,11 @@ export class PreBookingService {
         outForDeliveryAt: null,
         failedAttempts: { increment: 1 },
         lastFailReason: reason?.trim() || 'Not delivered',
+        deliveryOtpHash: null,
+        deliveryOtpExpiresAt: null,
+        deliveryOtpSentAt: null,
+        deliveryOtpAttempts: 0,
+        deliveryVerifiedAt: null,
       },
       include: BOOKING_INCLUDE,
     });
@@ -759,6 +1001,7 @@ export class PreBookingService {
     id: string,
     actor: DeliveryActor,
     paymentReceived: boolean,
+    otp: string,
   ) {
     const booking = await this.getForFieldUpdate(id, actor);
     if (!booking.outForDeliveryAt) {
@@ -767,6 +1010,8 @@ export class PreBookingService {
         data: { outForDeliveryAt: new Date() },
       });
     }
+    const fresh = await this.getOrThrow(id);
+    await this.assertDeliveryOtp(fresh, otp);
     return this.markDelivered(id, actor.sub, paymentReceived);
   }
 
@@ -775,6 +1020,11 @@ export class PreBookingService {
     if (booking.status !== 'PENDING' && booking.status !== 'CONFIRMED') {
       throw new BadRequestException(
         `Pre-booking is already ${booking.status.toLowerCase()}`,
+      );
+    }
+    if (booking.stockDeductedAt) {
+      throw new BadRequestException(
+        'Stock has already been deducted for this order. Reverse stock and the ledger before cancelling.',
       );
     }
     if (booking.salesOrder?.invoice) {

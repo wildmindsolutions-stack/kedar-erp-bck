@@ -1,0 +1,63 @@
+# Always-on API + Postgres for AWS Lightsail (or any Docker host).
+# Usage:
+#   cp .env.production.example .env.production
+#   # edit secrets, FRONTEND_URL, SNS keys
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kedar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-kedar_erp}
+    volumes:
+      - kedar_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-kedar} -d ${POSTGRES_DB:-kedar_erp}']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Do not publish 5432 to the public internet on Lightsail
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - '${HOST_API_PORT:-3001}:3001'
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgresql://${POSTGRES_USER:-kedar}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kedar_erp}?schema=public
+      DIRECT_URL: postgresql://${POSTGRES_USER:-kedar}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kedar_erp}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      FRONTEND_URL: ${FRONTEND_URL:?set FRONTEND_URL}
+      SMS_PROVIDER: ${SMS_PROVIDER:-sns}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      SNS_SENDER_ID: ${SNS_SENDER_ID:-}
+      OTP_PEPPER: ${OTP_PEPPER:-}
+      COMPANY_GSTIN: ${COMPANY_GSTIN:-}
+      COMPANY_NAME: ${COMPANY_NAME:-Kedar Enterprise}
+      COMPANY_STATE: ${COMPANY_STATE:-Gujarat}
+      COMPANY_TAGLINE: ${COMPANY_TAGLINE:-}
+      COMPANY_ADDRESS: ${COMPANY_ADDRESS:-}
+      COMPANY_PHONE: ${COMPANY_PHONE:-}
+      COMPANY_EMAIL: ${COMPANY_EMAIL:-}
+      COMPANY_WEBSITE: ${COMPANY_WEBSITE:-}
+      COMPANY_BANK_NAME: ${COMPANY_BANK_NAME:-}
+      COMPANY_BANK_ACCOUNT: ${COMPANY_BANK_ACCOUNT:-}
+      COMPANY_BANK_IFSC: ${COMPANY_BANK_IFSC:-}
+      COMPANY_BANK_BRANCH: ${COMPANY_BANK_BRANCH:-}
+      COMPANY_PAYEE_NAME: ${COMPANY_PAYEE_NAME:-}
+
+volumes:
+  kedar_pgdata:
