@@ -169,6 +169,24 @@ async function main() {
   }
   console.log(`Using booking ${booking.bookingNo} status=${booking.status} id=${booking.id}`);
 
+  // Bookings created before supervisors existed need area + supervisor attached.
+  const area =
+    (booking.pincode &&
+      (await prisma.deliveryArea.findFirst({
+        where: { isActive: true, pincodes: { has: booking.pincode } },
+      }))) ||
+    (await prisma.deliveryArea.findFirst({ where: { isActive: true } }));
+  if (area) {
+    booking = await prisma.preBooking.update({
+      where: { id: booking.id },
+      data: {
+        areaId: area.id,
+        supervisorId: supervisor.id,
+      },
+    });
+    console.log(`Booking routed to area ${area.name} / supervisor ${supervisor.email}`);
+  }
+
   const ownerToken = await login(STAFF.owner.email);
   const supervisorToken = await login(STAFF.supervisor.email);
   const executiveToken = await login(STAFF.executive.email);
@@ -185,6 +203,14 @@ async function main() {
     booking = await prisma.preBooking.findUniqueOrThrow({ where: { id: booking.id } });
   } else {
     steps.push(`confirm skipped (already ${booking.status})`);
+  }
+
+  // Keep supervisor on the booking after confirm (confirm does not re-write it).
+  if (!booking.supervisorId) {
+    booking = await prisma.preBooking.update({
+      where: { id: booking.id },
+      data: { supervisorId: supervisor.id, areaId: area?.id || booking.areaId },
+    });
   }
 
   const board = await api('/prebook-delivery/board', { token: supervisorToken });
