@@ -10,6 +10,7 @@ test
 scripts/*
 !scripts/bootstrap-admin.mjs
 !scripts/seed-catalog.mjs
+!scripts/e2e-erp-flow.mjs
 tmp
 *.log
 .DS_Store
