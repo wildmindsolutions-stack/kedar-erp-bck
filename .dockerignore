@@ -7,7 +7,9 @@ dist
 coverage
 test
 *.md
-scripts
+scripts/*
+!scripts/bootstrap-admin.mjs
+!scripts/seed-catalog.mjs
 tmp
 *.log
 .DS_Store

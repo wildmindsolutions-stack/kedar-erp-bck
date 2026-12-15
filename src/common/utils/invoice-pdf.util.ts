@@ -108,6 +108,7 @@ export interface InvoicePdfCompany {
   website?: string;
   gstin: string;
   state: string;
+  registration?: string;
   bankName?: string;
   bankAccount?: string;
   bankIfsc?: string;
@@ -204,8 +205,15 @@ export function drawInvoicePdf(doc: PDFKit.PDFDocument, data: InvoicePdfData) {
 
   at(data.company.name.toUpperCase(), left + 58, y + 2, { bold: true, size: 16, color: NAVY, width: 240 });
   at(data.company.tagline || 'Seva. Spirituality. Service', left + 58, y + 22, { size: 8, color: GOLD, width: 240 });
+  if (data.company.registration) {
+    at(data.company.registration, left + 58, y + 34, { size: 6.5, color: MUTED, width: 280 });
+  }
   if (data.withGst && data.company.gstin) {
-    at(`GSTIN: ${data.company.gstin}`, left + 58, y + 34, { size: 7, color: MUTED, width: 240 });
+    at(`GSTIN: ${data.company.gstin}`, left + 58, y + (data.company.registration ? 46 : 34), {
+      size: 7,
+      color: MUTED,
+      width: 240,
+    });
   }
 
   const contactW = contentW - 300;
@@ -219,7 +227,7 @@ export function drawInvoicePdf(doc: PDFKit.PDFDocument, data: InvoicePdfData) {
     size: 6.5, color: MUTED, width: contactW, align: 'right', lineBreak: true, height: 20,
   });
 
-  y = 82;
+  y = data.company.registration && data.withGst && data.company.gstin ? 90 : 82;
   doc.strokeColor(GOLD).lineWidth(1)
     .moveTo(left, y).lineTo(right, y).stroke();
   doc.circle((left + right) / 2, y, 2.5).fill(GOLD);

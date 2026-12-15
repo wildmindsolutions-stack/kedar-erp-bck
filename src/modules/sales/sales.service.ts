@@ -453,6 +453,9 @@ export class SalesService {
         website: this.config.get('COMPANY_WEBSITE') || 'kedarfoundation.com',
         gstin: invoice.sellerGstin || this.config.get('COMPANY_GSTIN') || '',
         state: companyState,
+        registration:
+          this.config.get('COMPANY_REGISTRATION')
+          || 'Trust Act RG. NO: F 3490 – GUJ/3532 GANDHINAGAR',
         bankName: this.config.get('COMPANY_BANK_NAME') || '',
         bankAccount: this.config.get('COMPANY_BANK_ACCOUNT') || '',
         bankIfsc: this.config.get('COMPANY_BANK_IFSC') || '',
