@@ -299,6 +299,31 @@ async function main() {
     });
   }
 
+  // Opening stock so the public pre-book page can Add products (inStock requires stock > 0).
+  const prebookProducts = await prisma.product.findMany({
+    where: { prebookEnabled: true, isActive: true, isDeleted: false },
+    select: { id: true, name: true },
+  });
+  let stockAdded = 0;
+  for (const p of prebookProducts) {
+    const ledger = await prisma.stockLedger.aggregate({
+      where: { productId: p.id },
+      _sum: { qtyChange: true },
+    });
+    const current = Number(ledger._sum.qtyChange ?? 0);
+    if (current < 50) {
+      await prisma.stockLedger.create({
+        data: {
+          productId: p.id,
+          qtyChange: 50 - current,
+          reason: 'ADJUSTMENT',
+          notes: 'Opening stock for live pre-book testing',
+        },
+      });
+      stockAdded += 1;
+    }
+  }
+
   const fy =
     new Date().getMonth() >= 3
       ? `${new Date().getFullYear()}-${(new Date().getFullYear() + 1).toString().slice(-2)}`
@@ -318,7 +343,8 @@ async function main() {
   console.log(`Products created=${created} updated=${updated}`);
   console.log(`Active prebook products=${prebookCount}`);
   console.log(`Active delivery areas=${areaCount}`);
-  console.log('Done. Public /api/prebook/products should now return items.');
+  console.log(`Opening stock adjusted for ${stockAdded} products`);
+  console.log('Done. Public /api/prebook/products should now return in-stock items.');
 }
 
 main()
