@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CustomerNotificationsService } from '../customer-notifications/customer-notifications.service';
@@ -47,6 +47,25 @@ export class DeliveryService {
     notes?: string;
     createdBy?: string;
   }) {
+    const invoice = await this.prisma.invoice.findUnique({
+      where: { id: data.invoiceId },
+      include: { order: { include: { preBooking: true, customer: true } }, deliveries: true },
+    });
+    if (!invoice || invoice.isDeleted) {
+      throw new NotFoundException('Invoice not found');
+    }
+    if (invoice.status !== 'ISSUED') {
+      throw new BadRequestException('Only issued invoices can get a delivery challan');
+    }
+    if (invoice.deliveries.length > 0) {
+      throw new BadRequestException('A delivery challan already exists for this invoice');
+    }
+    if (invoice.order.preBooking) {
+      throw new BadRequestException(
+        'Website pre-bookings are delivered from the Delivery board, not with a challan',
+      );
+    }
+
     const count = await this.prisma.delivery.count();
     const challanNo = `DC/${new Date().getFullYear()}/${String(count + 1).padStart(4, '0')}`;
     const delivery = await this.prisma.delivery.create({

@@ -253,6 +253,8 @@ export class DashboardService {
         isDeleted: false,
         status: 'ISSUED',
         deliveries: { none: {} },
+        // Website pre-bookings are fulfilled on the delivery board, not via challan
+        order: { preBooking: { is: null } },
       },
       include: { order: { include: { customer: true } } },
       orderBy: { issuedAt: 'desc' },
