@@ -29,6 +29,7 @@ COPY --from=build /app/prisma ./prisma
 COPY scripts/bootstrap-admin.mjs ./scripts/bootstrap-admin.mjs
 COPY scripts/seed-catalog.mjs ./scripts/seed-catalog.mjs
 COPY scripts/e2e-erp-flow.mjs ./scripts/e2e-erp-flow.mjs
+COPY scripts/clean-production-data.mjs ./scripts/clean-production-data.mjs
 
 EXPOSE 3001
 

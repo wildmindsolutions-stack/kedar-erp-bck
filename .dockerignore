@@ -11,6 +11,7 @@ scripts/*
 !scripts/bootstrap-admin.mjs
 !scripts/seed-catalog.mjs
 !scripts/e2e-erp-flow.mjs
+!scripts/clean-production-data.mjs
 tmp
 *.log
 .DS_Store
