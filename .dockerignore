@@ -12,6 +12,7 @@ scripts/*
 !scripts/seed-catalog.mjs
 !scripts/e2e-erp-flow.mjs
 !scripts/clean-production-data.mjs
+!scripts/backup-db.sh
 tmp
 *.log
 .DS_Store
