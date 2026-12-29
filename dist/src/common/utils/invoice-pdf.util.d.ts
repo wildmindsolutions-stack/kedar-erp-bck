@@ -11,6 +11,7 @@ export interface InvoicePdfCompany {
     website?: string;
     gstin: string;
     state: string;
+    registration?: string;
     bankName?: string;
     bankAccount?: string;
     bankIfsc?: string;

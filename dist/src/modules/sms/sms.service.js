@@ -21,6 +21,7 @@ let SmsService = SmsService_1 = class SmsService {
         this.logger = new common_1.Logger(SmsService_1.name);
         this.provider = (this.config.get('SMS_PROVIDER') || 'console').toLowerCase();
         this.senderId = this.config.get('SNS_SENDER_ID') || undefined;
+        this.entityId = this.config.get('SNS_ENTITY_ID') || undefined;
         if (this.provider === 'sns') {
             const region = this.config.get('AWS_REGION') || 'ap-south-1';
             this.client = new client_sns_1.SNSClient({
@@ -35,7 +36,7 @@ let SmsService = SmsService_1 = class SmsService {
             this.client = null;
         }
     }
-    async sendSms(phone, message) {
+    async sendSms(phone, message, options) {
         const mobile = (0, phone_util_1.normalizePhone)(phone);
         if (!/^[6-9]\d{9}$/.test(mobile)) {
             throw new Error('Invalid mobile number for SMS');
@@ -45,26 +46,32 @@ let SmsService = SmsService_1 = class SmsService {
             this.logger.warn(`[SMS:${this.provider}] to ${e164}: ${message}`);
             return;
         }
+        const attributes = {
+            'AWS.SNS.SMS.SMSType': {
+                DataType: 'String',
+                StringValue: 'Transactional',
+            },
+        };
+        if (this.senderId) {
+            attributes['AWS.SNS.SMS.SenderID'] = {
+                DataType: 'String',
+                StringValue: this.senderId,
+            };
+        }
+        if (this.entityId && options?.templateId) {
+            attributes['AWS.MM.SMS.EntityId'] = {
+                DataType: 'String',
+                StringValue: this.entityId,
+            };
+            attributes['AWS.MM.SMS.TemplateId'] = {
+                DataType: 'String',
+                StringValue: options.templateId,
+            };
+        }
         await this.client.send(new client_sns_1.PublishCommand({
             PhoneNumber: e164,
             Message: message,
-            MessageAttributes: this.senderId
-                ? {
-                    'AWS.SNS.SMS.SenderID': {
-                        DataType: 'String',
-                        StringValue: this.senderId,
-                    },
-                    'AWS.SNS.SMS.SMSType': {
-                        DataType: 'String',
-                        StringValue: 'Transactional',
-                    },
-                }
-                : {
-                    'AWS.SNS.SMS.SMSType': {
-                        DataType: 'String',
-                        StringValue: 'Transactional',
-                    },
-                },
+            MessageAttributes: attributes,
         }));
     }
     isProdSms() {

@@ -214,6 +214,7 @@ let DashboardService = class DashboardService {
                 isDeleted: false,
                 status: 'ISSUED',
                 deliveries: { none: {} },
+                order: { preBooking: { is: null } },
             },
             include: { order: { include: { customer: true } } },
             orderBy: { issuedAt: 'desc' },

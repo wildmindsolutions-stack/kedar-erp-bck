@@ -10,6 +10,7 @@ exports.StoreModule = void 0;
 const common_1 = require("@nestjs/common");
 const store_controller_1 = require("./store.controller");
 const store_service_1 = require("./store.service");
+const store_addresses_service_1 = require("./store-addresses.service");
 const products_module_1 = require("../products/products.module");
 const customers_module_1 = require("../customers/customers.module");
 const sales_module_1 = require("../sales/sales.module");
@@ -21,7 +22,7 @@ exports.StoreModule = StoreModule = __decorate([
     (0, common_1.Module)({
         imports: [products_module_1.ProductsModule, customers_module_1.CustomersModule, sales_module_1.SalesModule, auth_module_1.AuthModule],
         controllers: [store_controller_1.StoreController],
-        providers: [store_service_1.StoreService],
+        providers: [store_service_1.StoreService, store_addresses_service_1.StoreAddressesService],
     })
 ], StoreModule);
 //# sourceMappingURL=store.module.js.map

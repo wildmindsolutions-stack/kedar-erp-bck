@@ -1,12 +1,31 @@
 import {
-  Controller, Get, Post, Body, UseGuards, Req, Param, NotFoundException, Patch, Res,
+  Controller,
+  Delete,
+  Get,
+  Post,
+  Body,
+  UseGuards,
+  Req,
+  Param,
+  NotFoundException,
+  Patch,
+  Res,
 } from '@nestjs/common';
 import { Response } from 'express';
 import { StoreService } from './store.service';
+import { StoreAddressesService } from './store-addresses.service';
 import { ProductsService } from '../products/products.service';
-import { StoreLoginDto, StorePlaceOrderDto, StoreRegisterDto } from './store.dto';
+import {
+  StoreAddressDto,
+  StorePlaceOrderDto,
+  StoreRequestOtpDto,
+  StoreVerifyOtpDto,
+} from './store.dto';
 import { FoundationAuthGuard } from '../../common/guards/foundation-auth.guard';
-import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard';
+import {
+  RateLimit,
+  RateLimitGuard,
+} from '../../common/guards/rate-limit.guard';
 
 interface FoundationRequest {
   user: { sub: string; customerId: string; type: string };
@@ -17,6 +36,7 @@ interface FoundationRequest {
 export class StoreController {
   constructor(
     private storeService: StoreService,
+    private addressesService: StoreAddressesService,
     private productsService: ProductsService,
   ) {}
 
@@ -32,24 +52,54 @@ export class StoreController {
     return product;
   }
 
-  @Post('auth/register')
+  /** Website login is by mobile number and a one-time SMS code; there are no passwords. */
+  @Post('auth/otp/request')
   @UseGuards(RateLimitGuard)
   @RateLimit(5)
-  register(@Body() dto: StoreRegisterDto) {
-    return this.storeService.register(dto);
+  requestOtp(@Body() dto: StoreRequestOtpDto) {
+    return this.storeService.requestLoginOtp(dto);
   }
 
-  @Post('auth/login')
+  @Post('auth/otp/verify')
   @UseGuards(RateLimitGuard)
   @RateLimit(10)
-  login(@Body() dto: StoreLoginDto) {
-    return this.storeService.login(dto);
+  verifyOtp(@Body() dto: StoreVerifyOtpDto) {
+    return this.storeService.verifyLoginOtp(dto);
   }
 
   @Get('auth/me')
   @UseGuards(FoundationAuthGuard)
   me(@Req() req: FoundationRequest) {
     return this.storeService.getProfile(req.user.sub);
+  }
+
+  /** The customer's saved delivery addresses (their own only). */
+  @Get('addresses')
+  @UseGuards(FoundationAuthGuard)
+  listAddresses(@Req() req: FoundationRequest) {
+    return this.addressesService.list(req.user.customerId);
+  }
+
+  @Post('addresses')
+  @UseGuards(FoundationAuthGuard)
+  createAddress(@Req() req: FoundationRequest, @Body() dto: StoreAddressDto) {
+    return this.addressesService.create(req.user.customerId, dto);
+  }
+
+  @Patch('addresses/:id')
+  @UseGuards(FoundationAuthGuard)
+  updateAddress(
+    @Req() req: FoundationRequest,
+    @Param('id') id: string,
+    @Body() dto: StoreAddressDto,
+  ) {
+    return this.addressesService.update(req.user.customerId, id, dto);
+  }
+
+  @Delete('addresses/:id')
+  @UseGuards(FoundationAuthGuard)
+  removeAddress(@Req() req: FoundationRequest, @Param('id') id: string) {
+    return this.addressesService.remove(req.user.customerId, id);
   }
 
   @Post('orders')

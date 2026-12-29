@@ -12,7 +12,7 @@ export declare class CustomersService {
         foundationAccount: {
             id: string;
             isActive: boolean;
-            email: string;
+            email: string | null;
         } | null;
         id: string;
         name: string;
@@ -34,9 +34,9 @@ export declare class CustomersService {
             amount: number;
             id: string;
             createdAt: Date;
-            customerId: string;
             notes: string | null;
             refId: string | null;
+            customerId: string;
             type: import(".prisma/client").$Enums.LedgerType;
         }[];
         id: string;
@@ -102,9 +102,6 @@ export declare class CustomersService {
         state: string;
         creditLimit: import("@prisma/client/runtime/library").Decimal;
     }, never, import("@prisma/client/runtime/library").DefaultArgs>;
-    resetWebsitePassword(customerId: string, password: string): Promise<{
-        email: string;
-    }>;
     remove(id: string): import(".prisma/client").Prisma.Prisma__CustomerClient<{
         id: string;
         name: string;

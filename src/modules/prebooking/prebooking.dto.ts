@@ -50,6 +50,19 @@ export class CreatePreBookingDto {
   })
   phone: string;
 
+  /** The receiver's number from the chosen saved address; the delivery OTP still goes to `phone` */
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.trim() !== ''
+      ? normalizePhone(value)
+      : undefined,
+  )
+  @IsOptional()
+  @IsString()
+  @Matches(/^[6-9]\d{9}$/, {
+    message: 'Please enter a valid 10-digit mobile number for delivery',
+  })
+  contactPhone?: string;
+
   @Transform(({ value }) =>
     typeof value === 'string' && value.trim() === ''
       ? undefined

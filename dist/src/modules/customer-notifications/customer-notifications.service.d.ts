@@ -11,8 +11,8 @@ export declare class CustomerNotificationsService {
     notifyCustomer(customerId: string, payload: CustomerNotifyPayload): Promise<{
         id: string;
         createdAt: Date;
-        customerId: string;
         refId: string | null;
+        customerId: string;
         type: string;
         title: string;
         message: string;
@@ -21,8 +21,8 @@ export declare class CustomerNotificationsService {
     getForCustomer(customerId: string, limit?: number): import(".prisma/client").Prisma.PrismaPromise<{
         id: string;
         createdAt: Date;
-        customerId: string;
         refId: string | null;
+        customerId: string;
         type: string;
         title: string;
         message: string;

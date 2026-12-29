@@ -14,7 +14,7 @@ export declare class JwtStrategy extends JwtStrategy_base {
         customerId?: string;
     }): Promise<{
         sub: string;
-        email: string;
+        email: string | null;
         name: string;
         customerId: string;
         type: "foundation";

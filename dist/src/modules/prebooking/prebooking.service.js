@@ -201,6 +201,9 @@ let PreBookingService = class PreBookingService {
                     bookingNo: `PB/${fy}/${String(nextNum).padStart(4, '0')}`,
                     name: dto.name,
                     phone,
+                    contactPhone: dto.contactPhone && dto.contactPhone !== phone
+                        ? dto.contactPhone
+                        : null,
                     email: dto.email,
                     address: dto.address,
                     city: dto.city,
@@ -252,6 +255,7 @@ let PreBookingService = class PreBookingService {
             status: b.status,
             name: b.name,
             phone: b.phone,
+            contactPhone: b.contactPhone,
             email: b.email,
             address: b.address,
             city: b.city,
@@ -371,6 +375,14 @@ let PreBookingService = class PreBookingService {
                         qty: Number(i.qty),
                         rate: Number(i.rate),
                     })),
+                    delivery: {
+                        name: booking.name,
+                        phone: booking.contactPhone ?? booking.phone,
+                        address: booking.address,
+                        city: booking.city,
+                        state: booking.state,
+                        pincode: booking.pincode,
+                    },
                     createdBy: userId,
                     sourceMessage: `Invoice raised for pre-booking ${booking.bookingNo} (${booking.name})`,
                 });
@@ -681,7 +693,9 @@ let PreBookingService = class PreBookingService {
             },
         });
         const message = `Kedar Foundation: OTP ${code} for delivery of ${booking.bookingNo}. Share only with our delivery executive. Valid 10 min.`;
-        await this.sms.sendSms(booking.phone, message);
+        await this.sms.sendSms(booking.phone, message, {
+            templateId: process.env.SNS_TEMPLATE_ID_DELIVERY_OTP || undefined,
+        });
         await this.tellCustomer(booking, 'PREBOOKING_DELIVERY_OTP', 'Delivery OTP Sent', `An OTP was sent to your phone for ${booking.bookingNo}. Share it only with our delivery executive to confirm delivery.`);
         return {
             otpSent: true,

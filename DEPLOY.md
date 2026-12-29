@@ -94,10 +94,32 @@ SMS_PROVIDER=sns
 AWS_REGION=ap-south-1
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
-SNS_SENDER_ID=KEDAR   # optional; India needs DLT / sender registration
+SNS_SENDER_ID=KEDAR   # sender ID registered for India (DLT), 3-6 letters
+SNS_ENTITY_ID=...                  # Principal Entity ID from the DLT portal
+SNS_TEMPLATE_ID_LOGIN_OTP=...      # DLT template ID of the website login OTP
+SNS_TEMPLATE_ID_DELIVERY_OTP=...   # DLT template ID of the delivery OTP
 ```
 
 Locally use `SMS_PROVIDER=console` — the code is logged in the API console and returned as `devCode` for testing.
+`devCode` is never returned when `SMS_PROVIDER=sns` or `NODE_ENV=production`.
+
+### Website login (mobile number + OTP)
+
+Customers have no password. The storefront calls:
+
+1. `POST /api/store/auth/otp/request { phone }` → SMS with a 6-digit code (valid 10 min, resend after 60s, max 5 SMS per number per hour, 5 wrong attempts).
+2. `POST /api/store/auth/otp/verify { phone, otp }` → signs in an existing customer. A new number gets `{ needsProfile: true }`; the storefront then sends the same code again with `name` and `city` to create the account.
+
+The delivery address is not asked at login. It is entered in the cart (`delivery` on `POST /api/store/orders`) or on the pre-book form.
+
+**AWS checklist for India before going live**
+
+- The AWS account must be out of the SMS sandbox, with a monthly SMS spend limit high enough for your volume.
+- Register the company and both OTP messages on a DLT portal (TRAI), then register the sender ID with AWS.
+- Set `SNS_ENTITY_ID` and the two template IDs above. The registered template text must match the message the API sends **exactly**, with the code as the variable:
+  - Login: `Kedar Foundation: {#var#} is your OTP to log in. Do not share it with anyone. Valid 10 min.`
+  - Delivery: see `issueDeliveryOtp` in `src/modules/prebooking/prebooking.service.ts`.
+- The IAM user needs `sns:Publish`.
 
 ### Before first real orders
 

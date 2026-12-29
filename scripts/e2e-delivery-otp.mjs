@@ -19,6 +19,30 @@ function fail(name, detail = '') {
   console.error(`FAIL  ${name}${detail ? ` — ${detail}` : ''}`);
 }
 
+/** Website customers log in by mobile OTP. A local API returns the code as devCode. */
+async function otpLogin(phone, name) {
+  const post = async (path, body) => {
+    const res = await fetch(`${API}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`${path}: ${JSON.stringify(data)}`);
+    return data;
+  };
+  const sent = await post('/store/auth/otp/request', { phone });
+  if (!sent.devCode) throw new Error('API did not return devCode (run with SMS_PROVIDER=console)');
+  const done = await post('/store/auth/otp/verify', {
+    phone,
+    otp: sent.devCode,
+    name,
+    city: 'Dehgam',
+    state: 'Gujarat',
+  });
+  return done.accessToken;
+}
+
 async function req(method, path, { token, body, expectStatus } = {}) {
   const res = await fetch(`${API}${path}`, {
     method,
@@ -138,34 +162,10 @@ async function main() {
   let customerToken;
   let customerIdPhone = phone;
   try {
-    const reg = await fetch(`${API}/store/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'OTP Test Customer',
-        email,
-        password: 'TestPass123',
-        phone,
-        city: 'Dehgam',
-        state: 'Gujarat',
-      }),
-    });
-    const regData = await reg.json();
-    if (!reg.ok) throw new Error(JSON.stringify(regData));
-    customerToken = regData.accessToken || regData.token;
-    if (!customerToken && regData.email) {
-      const login = await fetch(`${API}/store/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: 'TestPass123' }),
-      });
-      const loginData = await login.json();
-      if (!login.ok) throw new Error(JSON.stringify(loginData));
-      customerToken = loginData.accessToken || loginData.token;
-    }
-    assert(Boolean(customerToken), 'foundation register/login', email);
+    customerToken = await otpLogin(phone, 'OTP Test Customer');
+    assert(Boolean(customerToken), 'foundation OTP login', phone);
   } catch (e) {
-    fail('foundation register/login', e.message);
+    fail('foundation OTP login', e.message);
     process.exit(1);
   }
 
@@ -475,29 +475,7 @@ async function main() {
     const product = globalThis.__products[0];
     const phone2 = `97${String(Date.now()).slice(-8)}`;
     const email2 = `cancel.test.${Date.now()}@example.com`;
-    const reg = await fetch(`${API}/store/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Cancel Test',
-        email: email2,
-        password: 'TestPass123',
-        phone: phone2,
-        city: 'Dehgam',
-        state: 'Gujarat',
-      }),
-    });
-    const regData = await reg.json();
-    let tok = regData.accessToken || regData.token;
-    if (!tok) {
-      const login = await fetch(`${API}/store/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email2, password: 'TestPass123' }),
-      });
-      const ld = await login.json();
-      tok = ld.accessToken || ld.token;
-    }
+    const tok = await otpLogin(phone2, 'Cancel Test');
 
     const created = await fetch(`${API}/prebook`, {
       method: 'POST',

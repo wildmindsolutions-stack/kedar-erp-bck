@@ -1,7 +1,8 @@
 import { Response } from 'express';
 import { StoreService } from './store.service';
+import { StoreAddressesService } from './store-addresses.service';
 import { ProductsService } from '../products/products.service';
-import { StoreLoginDto, StorePlaceOrderDto, StoreRegisterDto } from './store.dto';
+import { StoreAddressDto, StorePlaceOrderDto, StoreRequestOtpDto, StoreVerifyOtpDto } from './store.dto';
 interface FoundationRequest {
     user: {
         sub: string;
@@ -11,8 +12,9 @@ interface FoundationRequest {
 }
 export declare class StoreController {
     private storeService;
+    private addressesService;
     private productsService;
-    constructor(storeService: StoreService, productsService: ProductsService);
+    constructor(storeService: StoreService, addressesService: StoreAddressesService, productsService: ProductsService);
     findProducts(): Promise<{
         id: string;
         slug: string;
@@ -41,43 +43,102 @@ export declare class StoreController {
         inStock: boolean;
         stock: number;
     }>;
-    register(dto: StoreRegisterDto): Promise<{
-        accessToken: string;
-        user: {
-            id: string;
-            customerId: string;
-            name: string;
-            email: string;
-            phone: string | null;
-            city: string | null;
-            state: string;
-            type: "foundation";
-        };
-        linkedExistingCustomer: boolean;
-        profileFromErp: boolean;
+    requestOtp(dto: StoreRequestOtpDto): Promise<{
+        otpSent: boolean;
+        alreadySent: boolean;
+        expiresAt: Date | null;
+        resendInSec: number;
+        phoneHint: string;
+    } | {
+        devCode?: string | undefined;
+        otpSent: boolean;
+        alreadySent: boolean;
+        expiresAt: Date;
+        resendInSec: number;
+        phoneHint: string;
     }>;
-    login(dto: StoreLoginDto): Promise<{
+    verifyOtp(dto: StoreVerifyOtpDto): Promise<{
+        needsProfile: true;
+        accessToken?: undefined;
+        user?: undefined;
+        isNewCustomer?: undefined;
+        linkedExistingCustomer?: undefined;
+    } | {
         accessToken: string;
         user: {
             id: string;
             customerId: string;
             name: string;
-            email: string;
+            email: string | null;
             phone: string | null;
             city: string | null;
             state: string;
             type: "foundation";
         };
+        isNewCustomer: boolean;
+        linkedExistingCustomer: boolean;
+        needsProfile?: undefined;
     }>;
     me(req: FoundationRequest): Promise<{
         id: string;
         customerId: string;
         name: string;
-        email: string;
+        email: string | null;
         phone: string | null;
         city: string | null;
         state: string;
         type: "foundation";
+    }>;
+    listAddresses(req: FoundationRequest): import(".prisma/client").Prisma.PrismaPromise<{
+        id: string;
+        name: string;
+        createdAt: Date;
+        updatedAt: Date;
+        phone: string;
+        city: string;
+        state: string;
+        customerId: string;
+        label: string;
+        pincode: string;
+        line1: string;
+        line2: string;
+        landmark: string | null;
+        isDefault: boolean;
+    }[]>;
+    createAddress(req: FoundationRequest, dto: StoreAddressDto): Promise<{
+        id: string;
+        name: string;
+        createdAt: Date;
+        updatedAt: Date;
+        phone: string;
+        city: string;
+        state: string;
+        customerId: string;
+        label: string;
+        pincode: string;
+        line1: string;
+        line2: string;
+        landmark: string | null;
+        isDefault: boolean;
+    }>;
+    updateAddress(req: FoundationRequest, id: string, dto: StoreAddressDto): Promise<{
+        id: string;
+        name: string;
+        createdAt: Date;
+        updatedAt: Date;
+        phone: string;
+        city: string;
+        state: string;
+        customerId: string;
+        label: string;
+        pincode: string;
+        line1: string;
+        line2: string;
+        landmark: string | null;
+        isDefault: boolean;
+    }>;
+    removeAddress(req: FoundationRequest, id: string): Promise<{
+        deleted: boolean;
     }>;
     placeOrder(req: FoundationRequest, dto: StorePlaceOrderDto): Promise<{
         awaitingStock: boolean;
@@ -133,11 +194,17 @@ export declare class StoreController {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        customerId: string;
         notes: string | null;
         createdBy: string | null;
+        customerId: string;
         status: import(".prisma/client").$Enums.OrderStatus;
         orderDate: Date;
+        deliveryName: string | null;
+        deliveryPhone: string | null;
+        deliveryAddress: string | null;
+        deliveryCity: string | null;
+        deliveryState: string | null;
+        deliveryPincode: string | null;
     }>;
     getOrders(req: FoundationRequest): Promise<{
         items: {
@@ -230,18 +297,24 @@ export declare class StoreController {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        customerId: string;
         notes: string | null;
         createdBy: string | null;
+        customerId: string;
         status: import(".prisma/client").$Enums.OrderStatus;
         orderDate: Date;
+        deliveryName: string | null;
+        deliveryPhone: string | null;
+        deliveryAddress: string | null;
+        deliveryCity: string | null;
+        deliveryState: string | null;
+        deliveryPincode: string | null;
     }[]>;
     getInvoicePdf(req: FoundationRequest, id: string, res: Response): Promise<void>;
     getNotifications(req: FoundationRequest): import(".prisma/client").Prisma.PrismaPromise<{
         id: string;
         createdAt: Date;
-        customerId: string;
         refId: string | null;
+        customerId: string;
         type: string;
         title: string;
         message: string;

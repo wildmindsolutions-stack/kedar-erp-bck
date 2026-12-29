@@ -74,11 +74,17 @@ export declare class SalesService {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        customerId: string;
         notes: string | null;
         createdBy: string | null;
+        customerId: string;
         status: import(".prisma/client").$Enums.OrderStatus;
         orderDate: Date;
+        deliveryName: string | null;
+        deliveryPhone: string | null;
+        deliveryAddress: string | null;
+        deliveryCity: string | null;
+        deliveryState: string | null;
+        deliveryPincode: string | null;
     })[]>;
     findInvoices(): import(".prisma/client").Prisma.PrismaPromise<({
         items: ({
@@ -134,11 +140,17 @@ export declare class SalesService {
             id: string;
             createdAt: Date;
             updatedAt: Date;
-            customerId: string;
             notes: string | null;
             createdBy: string | null;
+            customerId: string;
             status: import(".prisma/client").$Enums.OrderStatus;
             orderDate: Date;
+            deliveryName: string | null;
+            deliveryPhone: string | null;
+            deliveryAddress: string | null;
+            deliveryCity: string | null;
+            deliveryState: string | null;
+            deliveryPincode: string | null;
         };
     } & {
         id: string;
@@ -170,6 +182,14 @@ export declare class SalesService {
         }[];
         createdBy?: string;
         sourceMessage?: string;
+        delivery?: {
+            name?: string;
+            phone?: string;
+            address: string;
+            city: string;
+            state: string;
+            pincode: string;
+        };
     }): Promise<{
         customer: {
             id: string;
@@ -216,11 +236,17 @@ export declare class SalesService {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        customerId: string;
         notes: string | null;
         createdBy: string | null;
+        customerId: string;
         status: import(".prisma/client").$Enums.OrderStatus;
         orderDate: Date;
+        deliveryName: string | null;
+        deliveryPhone: string | null;
+        deliveryAddress: string | null;
+        deliveryCity: string | null;
+        deliveryState: string | null;
+        deliveryPincode: string | null;
     }>;
     confirmOrder(orderId: string, userId: string, options?: {
         withGst?: boolean;
@@ -281,11 +307,17 @@ export declare class SalesService {
             id: string;
             createdAt: Date;
             updatedAt: Date;
-            customerId: string;
             notes: string | null;
             createdBy: string | null;
+            customerId: string;
             status: import(".prisma/client").$Enums.OrderStatus;
             orderDate: Date;
+            deliveryName: string | null;
+            deliveryPhone: string | null;
+            deliveryAddress: string | null;
+            deliveryCity: string | null;
+            deliveryState: string | null;
+            deliveryPincode: string | null;
         };
     } & {
         id: string;
@@ -310,11 +342,17 @@ export declare class SalesService {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        customerId: string;
         notes: string | null;
         createdBy: string | null;
+        customerId: string;
         status: import(".prisma/client").$Enums.OrderStatus;
         orderDate: Date;
+        deliveryName: string | null;
+        deliveryPhone: string | null;
+        deliveryAddress: string | null;
+        deliveryCity: string | null;
+        deliveryState: string | null;
+        deliveryPincode: string | null;
     }>;
     generateInvoicePdf(invoiceId: string, res: Response): Promise<void>;
 }

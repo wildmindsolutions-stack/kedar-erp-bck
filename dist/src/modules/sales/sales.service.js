@@ -54,6 +54,12 @@ let SalesService = class SalesService {
                 customerId: data.customerId,
                 orderDate: new Date(data.orderDate),
                 notes: data.notes,
+                deliveryName: data.delivery?.name,
+                deliveryPhone: data.delivery?.phone,
+                deliveryAddress: data.delivery?.address,
+                deliveryCity: data.delivery?.city,
+                deliveryState: data.delivery?.state,
+                deliveryPincode: data.delivery?.pincode,
                 createdBy: data.createdBy,
                 status: 'DRAFT',
                 items: {
@@ -139,7 +145,7 @@ let SalesService = class SalesService {
                 const available = Math.max(0, creditLimit - outstanding);
                 throw new common_1.BadRequestException(`Customer credit limit exceeded. Credit limit: ₹${creditLimit.toFixed(2)}, outstanding: ₹${outstanding.toFixed(2)}, order total: ₹${orderTotal.toFixed(2)}, available credit: ₹${available.toFixed(2)}.`);
             }
-            const interState = (0, gst_util_1.isInterState)(sellerState, options?.buyerState ?? order.customer.state);
+            const interState = (0, gst_util_1.isInterState)(sellerState, options?.buyerState ?? order.deliveryState ?? order.customer.state);
             const fy = (0, gst_util_1.getFinancialYear)();
             const seq = await tx.$queryRaw `
         SELECT last_number FROM invoice_sequences WHERE financial_year = ${fy} FOR UPDATE
@@ -397,6 +403,8 @@ let SalesService = class SalesService {
                 website: this.config.get('COMPANY_WEBSITE') || 'kedarfoundation.com',
                 gstin: invoice.sellerGstin || this.config.get('COMPANY_GSTIN') || '',
                 state: companyState,
+                registration: this.config.get('COMPANY_REGISTRATION')
+                    || 'Trust Act RG. NO: F 3490 – GUJ/3532 GANDHINAGAR',
                 bankName: this.config.get('COMPANY_BANK_NAME') || '',
                 bankAccount: this.config.get('COMPANY_BANK_ACCOUNT') || '',
                 bankIfsc: this.config.get('COMPANY_BANK_IFSC') || '',
@@ -407,9 +415,11 @@ let SalesService = class SalesService {
                 name: invoice.order.customer.name,
                 email: invoice.order.customer.email,
                 phone: invoice.order.customer.phone,
-                address: invoice.order.customer.address,
-                city: invoice.order.customer.city,
-                state: invoice.order.customer.state,
+                address: invoice.order.deliveryAddress ?? invoice.order.customer.address,
+                city: invoice.order.deliveryAddress
+                    ? [invoice.order.deliveryCity, invoice.order.deliveryPincode].filter(Boolean).join(' - ')
+                    : invoice.order.customer.city,
+                state: invoice.order.deliveryState ?? invoice.order.customer.state,
                 gstin: invoice.order.customer.gstin,
             },
             items: invoice.items.map((item) => ({

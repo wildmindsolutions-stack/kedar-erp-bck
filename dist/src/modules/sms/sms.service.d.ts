@@ -5,7 +5,10 @@ export declare class SmsService {
     private readonly client;
     private readonly provider;
     private readonly senderId?;
+    private readonly entityId?;
     constructor(config: ConfigService);
-    sendSms(phone: string, message: string): Promise<void>;
+    sendSms(phone: string, message: string, options?: {
+        templateId?: string;
+    }): Promise<void>;
     isProdSms(): boolean;
 }

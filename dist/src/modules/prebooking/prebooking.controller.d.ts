@@ -32,6 +32,7 @@ export declare class PreBookingController {
         status: import(".prisma/client").$Enums.PreBookingStatus;
         name: string;
         phone: string;
+        contactPhone: string | null;
         email: string | null;
         address: string;
         city: string;
@@ -63,6 +64,7 @@ export declare class PreBookingController {
         status: import(".prisma/client").$Enums.PreBookingStatus;
         name: string;
         phone: string;
+        contactPhone: string | null;
         email: string | null;
         address: string;
         city: string;
@@ -98,6 +100,7 @@ export declare class PreBookingController {
         status: import(".prisma/client").$Enums.PreBookingStatus;
         name: string;
         phone: string;
+        contactPhone: string | null;
         email: string | null;
         address: string;
         city: string;

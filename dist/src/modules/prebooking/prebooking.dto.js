@@ -48,6 +48,17 @@ __decorate([
     __metadata("design:type", String)
 ], CreatePreBookingDto.prototype, "phone", void 0);
 __decorate([
+    (0, class_transformer_1.Transform)(({ value }) => typeof value === 'string' && value.trim() !== ''
+        ? (0, phone_util_1.normalizePhone)(value)
+        : undefined),
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    (0, class_validator_1.Matches)(/^[6-9]\d{9}$/, {
+        message: 'Please enter a valid 10-digit mobile number for delivery',
+    }),
+    __metadata("design:type", String)
+], CreatePreBookingDto.prototype, "contactPhone", void 0);
+__decorate([
     (0, class_transformer_1.Transform)(({ value }) => typeof value === 'string' && value.trim() === ''
         ? undefined
         : trim({ value })),

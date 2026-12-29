@@ -52,6 +52,15 @@ export class SalesService {
     items: { productId: string; qty: number; rate: number }[];
     createdBy?: string;
     sourceMessage?: string;
+    /** Delivery address from the website cart */
+    delivery?: {
+      name?: string;
+      phone?: string;
+      address: string;
+      city: string;
+      state: string;
+      pincode: string;
+    };
   }) {
     if (!data.items?.length) {
       throw new BadRequestException('Order must have at least one item');
@@ -61,6 +70,12 @@ export class SalesService {
         customerId: data.customerId,
         orderDate: new Date(data.orderDate),
         notes: data.notes,
+        deliveryName: data.delivery?.name,
+        deliveryPhone: data.delivery?.phone,
+        deliveryAddress: data.delivery?.address,
+        deliveryCity: data.delivery?.city,
+        deliveryState: data.delivery?.state,
+        deliveryPincode: data.delivery?.pincode,
         createdBy: data.createdBy,
         status: 'DRAFT',
         items: {
@@ -168,7 +183,10 @@ export class SalesService {
         );
       }
 
-      const interState = isInterState(sellerState, options?.buyerState ?? order.customer.state);
+      const interState = isInterState(
+        sellerState,
+        options?.buyerState ?? order.deliveryState ?? order.customer.state,
+      );
       const fy = getFinancialYear();
 
       const seq = await tx.$queryRaw<{ last_number: number }[]>`
@@ -466,9 +484,12 @@ export class SalesService {
         name: invoice.order.customer.name,
         email: invoice.order.customer.email,
         phone: invoice.order.customer.phone,
-        address: invoice.order.customer.address,
-        city: invoice.order.customer.city,
-        state: invoice.order.customer.state,
+        // A website order is billed to where it was delivered
+        address: invoice.order.deliveryAddress ?? invoice.order.customer.address,
+        city: invoice.order.deliveryAddress
+          ? [invoice.order.deliveryCity, invoice.order.deliveryPincode].filter(Boolean).join(' - ')
+          : invoice.order.customer.city,
+        state: invoice.order.deliveryState ?? invoice.order.customer.state,
         gstin: invoice.order.customer.gstin,
       },
       items: invoice.items.map((item) => ({

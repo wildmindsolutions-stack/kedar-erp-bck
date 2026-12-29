@@ -5,6 +5,7 @@ export declare class PreBookingItemDto {
 export declare class CreatePreBookingDto {
     name: string;
     phone: string;
+    contactPhone?: string;
     email?: string;
     address: string;
     city: string;

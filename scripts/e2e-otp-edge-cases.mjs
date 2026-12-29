@@ -19,6 +19,30 @@ async function json(method, path, { token, body } = {}) {
   return { status: res.status, ok: res.ok, data };
 }
 
+/** Website customers log in by mobile OTP. A local API returns the code as devCode. */
+async function otpLogin(phone, name) {
+  const post = async (path, body) => {
+    const res = await fetch(`${API}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`${path}: ${JSON.stringify(data)}`);
+    return data;
+  };
+  const sent = await post('/store/auth/otp/request', { phone });
+  if (!sent.devCode) throw new Error('API did not return devCode (run with SMS_PROVIDER=console)');
+  const done = await post('/store/auth/otp/verify', {
+    phone,
+    otp: sent.devCode,
+    name,
+    city: 'Dehgam',
+    state: 'Gujarat',
+  });
+  return done.accessToken;
+}
+
 async function main() {
   const admin = await json('POST', '/auth/login', {
     body: { email: 'admin@kedarenterprise.com', password: 'admin123' },
@@ -37,17 +61,7 @@ async function main() {
   {
     const phone = `96${String(Date.now()).slice(-8)}`;
     const email = `stock.${Date.now()}@example.com`;
-    const reg = await json('POST', '/store/auth/register', {
-      body: {
-        name: 'Stock Test',
-        email,
-        password: 'TestPass123',
-        phone,
-        city: 'Dehgam',
-        state: 'Gujarat',
-      },
-    });
-    const token = reg.data.accessToken;
+    const token = await otpLogin(phone, 'Stock Test');
     const huge = Math.floor(Number(product.stock) + 50);
     const created = await json('POST', '/prebook', {
       token,
@@ -74,17 +88,7 @@ async function main() {
   {
     const phone = `95${String(Date.now()).slice(-8)}`;
     const email = `attempts.${Date.now()}@example.com`;
-    const reg = await json('POST', '/store/auth/register', {
-      body: {
-        name: 'Attempts Test',
-        email,
-        password: 'TestPass123',
-        phone,
-        city: 'Dehgam',
-        state: 'Gujarat',
-      },
-    });
-    const token = reg.data.accessToken;
+    const token = await otpLogin(phone, 'Attempts Test');
     const created = await json('POST', '/prebook', {
       token,
       body: {

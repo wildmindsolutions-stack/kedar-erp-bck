@@ -5,7 +5,9 @@ import { CustomersService } from '../customers/customers.service';
 import { SalesService } from '../sales/sales.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CustomerNotificationsService } from '../customer-notifications/customer-notifications.service';
-import { StoreLoginDto, StorePlaceOrderDto, StoreRegisterDto } from './store.dto';
+import { SmsService } from '../sms/sms.service';
+import { StoreAddressesService } from './store-addresses.service';
+import { StorePlaceOrderDto, StoreRequestOtpDto, StoreVerifyOtpDto } from './store.dto';
 export declare class StoreService {
     private prisma;
     private jwt;
@@ -13,44 +15,56 @@ export declare class StoreService {
     private salesService;
     private notifications;
     private customerNotifications;
-    constructor(prisma: PrismaService, jwt: JwtService, customersService: CustomersService, salesService: SalesService, notifications: NotificationsService, customerNotifications: CustomerNotificationsService);
-    private normalizePhone;
+    private sms;
+    private addresses;
+    private readonly logger;
+    constructor(prisma: PrismaService, jwt: JwtService, customersService: CustomersService, salesService: SalesService, notifications: NotificationsService, customerNotifications: CustomerNotificationsService, sms: SmsService, addresses: StoreAddressesService);
     private findCustomerByPhone;
     private toProfile;
     private signToken;
-    register(dto: StoreRegisterDto): Promise<{
-        accessToken: string;
-        user: {
-            id: string;
-            customerId: string;
-            name: string;
-            email: string;
-            phone: string | null;
-            city: string | null;
-            state: string;
-            type: "foundation";
-        };
-        linkedExistingCustomer: boolean;
-        profileFromErp: boolean;
+    private hashLoginOtp;
+    private canExposeOtp;
+    requestLoginOtp(dto: StoreRequestOtpDto): Promise<{
+        otpSent: boolean;
+        alreadySent: boolean;
+        expiresAt: Date | null;
+        resendInSec: number;
+        phoneHint: string;
+    } | {
+        devCode?: string | undefined;
+        otpSent: boolean;
+        alreadySent: boolean;
+        expiresAt: Date;
+        resendInSec: number;
+        phoneHint: string;
     }>;
-    login(dto: StoreLoginDto): Promise<{
+    verifyLoginOtp(dto: StoreVerifyOtpDto): Promise<{
+        needsProfile: true;
+        accessToken?: undefined;
+        user?: undefined;
+        isNewCustomer?: undefined;
+        linkedExistingCustomer?: undefined;
+    } | {
         accessToken: string;
         user: {
             id: string;
             customerId: string;
             name: string;
-            email: string;
+            email: string | null;
             phone: string | null;
             city: string | null;
             state: string;
             type: "foundation";
         };
+        isNewCustomer: boolean;
+        linkedExistingCustomer: boolean;
+        needsProfile?: undefined;
     }>;
     getProfile(accountId: string): Promise<{
         id: string;
         customerId: string;
         name: string;
-        email: string;
+        email: string | null;
         phone: string | null;
         city: string | null;
         state: string;
@@ -110,17 +124,23 @@ export declare class StoreService {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        customerId: string;
         notes: string | null;
         createdBy: string | null;
+        customerId: string;
         status: import(".prisma/client").$Enums.OrderStatus;
         orderDate: Date;
+        deliveryName: string | null;
+        deliveryPhone: string | null;
+        deliveryAddress: string | null;
+        deliveryCity: string | null;
+        deliveryState: string | null;
+        deliveryPincode: string | null;
     }>;
     getNotifications(customerId: string): import(".prisma/client").Prisma.PrismaPromise<{
         id: string;
         createdAt: Date;
-        customerId: string;
         refId: string | null;
+        customerId: string;
         type: string;
         title: string;
         message: string;
@@ -220,11 +240,17 @@ export declare class StoreService {
         id: string;
         createdAt: Date;
         updatedAt: Date;
-        customerId: string;
         notes: string | null;
         createdBy: string | null;
+        customerId: string;
         status: import(".prisma/client").$Enums.OrderStatus;
         orderDate: Date;
+        deliveryName: string | null;
+        deliveryPhone: string | null;
+        deliveryAddress: string | null;
+        deliveryCity: string | null;
+        deliveryState: string | null;
+        deliveryPincode: string | null;
     }[]>;
     getInvoicePdf(customerId: string, invoiceId: string, res: Response): Promise<void>;
 }

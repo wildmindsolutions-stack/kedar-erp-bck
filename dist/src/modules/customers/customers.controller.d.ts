@@ -11,7 +11,7 @@ export declare class CustomersController {
         foundationAccount: {
             id: string;
             isActive: boolean;
-            email: string;
+            email: string | null;
         } | null;
         id: string;
         name: string;
@@ -33,9 +33,9 @@ export declare class CustomersController {
             amount: number;
             id: string;
             createdAt: Date;
-            customerId: string;
             notes: string | null;
             refId: string | null;
+            customerId: string;
             type: import(".prisma/client").$Enums.LedgerType;
         }[];
         id: string;
@@ -51,11 +51,6 @@ export declare class CustomersController {
         city: string | null;
         state: string;
     } | null>;
-    resetWebsitePassword(id: string, body: {
-        password: string;
-    }): Promise<{
-        email: string;
-    }>;
     create(body: {
         name: string;
         gstin?: string;

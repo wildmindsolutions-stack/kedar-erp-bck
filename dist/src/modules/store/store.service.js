@@ -8,43 +8,48 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
+var StoreService_1;
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.StoreService = void 0;
 const common_1 = require("@nestjs/common");
 const jwt_1 = require("@nestjs/jwt");
-const bcrypt = require("bcrypt");
+const crypto_1 = require("crypto");
 const prisma_service_1 = require("../../prisma/prisma.service");
 const customers_service_1 = require("../customers/customers.service");
 const sales_service_1 = require("../sales/sales.service");
 const notifications_service_1 = require("../notifications/notifications.service");
 const customer_notifications_service_1 = require("../customer-notifications/customer-notifications.service");
+const sms_service_1 = require("../sms/sms.service");
+const store_addresses_service_1 = require("./store-addresses.service");
 const gst_util_1 = require("../../common/utils/gst.util");
-let StoreService = class StoreService {
-    constructor(prisma, jwt, customersService, salesService, notifications, customerNotifications) {
+const phone_util_1 = require("../../common/utils/phone.util");
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_SEND_WINDOW_MS = 60 * 60 * 1000;
+const OTP_MAX_SENDS_PER_WINDOW = 5;
+let StoreService = StoreService_1 = class StoreService {
+    constructor(prisma, jwt, customersService, salesService, notifications, customerNotifications, sms, addresses) {
         this.prisma = prisma;
         this.jwt = jwt;
         this.customersService = customersService;
         this.salesService = salesService;
         this.notifications = notifications;
         this.customerNotifications = customerNotifications;
-    }
-    normalizePhone(phone) {
-        const digits = phone.replace(/\D/g, '');
-        if (digits.length === 12 && digits.startsWith('91'))
-            return digits.slice(2);
-        if (digits.length === 11 && digits.startsWith('0'))
-            return digits.slice(1);
-        return digits.slice(-10);
+        this.sms = sms;
+        this.addresses = addresses;
+        this.logger = new common_1.Logger(StoreService_1.name);
     }
     async findCustomerByPhone(phone) {
-        const normalized = this.normalizePhone(phone);
+        const normalized = (0, phone_util_1.normalizePhone)(phone);
         if (normalized.length < 10)
             return null;
         const customers = await this.prisma.customer.findMany({
             where: { isDeleted: false, phone: { not: null } },
             include: { foundationAccount: true },
         });
-        return customers.find((c) => c.phone && this.normalizePhone(c.phone) === normalized) ?? null;
+        const matches = customers.filter((c) => c.phone && (0, phone_util_1.normalizePhone)(c.phone) === normalized);
+        return matches.find((c) => c.foundationAccount) ?? matches[0] ?? null;
     }
     toProfile(account) {
         return {
@@ -58,91 +63,151 @@ let StoreService = class StoreService {
             type: 'foundation',
         };
     }
-    signToken(accountId, email, customerId) {
-        return this.jwt.sign({ sub: accountId, email, type: 'foundation', customerId }, { expiresIn: '30d' });
+    signToken(accountId, customerId) {
+        return this.jwt.sign({ sub: accountId, type: 'foundation', customerId }, { expiresIn: '30d' });
     }
-    async register(dto) {
-        const email = dto.email.toLowerCase().trim();
-        const phone = dto.phone?.trim();
-        if (!phone) {
-            throw new common_1.BadRequestException('Phone number is required');
+    hashLoginOtp(phone, code) {
+        const pepper = process.env.OTP_PEPPER || process.env.JWT_SECRET || 'otp';
+        return (0, crypto_1.createHash)('sha256')
+            .update(`login:${phone}:${code}:${pepper}`)
+            .digest('hex');
+    }
+    canExposeOtp() {
+        return !this.sms.isProdSms() && process.env.NODE_ENV !== 'production';
+    }
+    async requestLoginOtp(dto) {
+        const phone = dto.phone;
+        const now = Date.now();
+        const existing = await this.prisma.loginOtp.findUnique({ where: { phone } });
+        const realSms = !this.canExposeOtp();
+        const cooldownLeftMs = existing?.sentAt
+            ? OTP_RESEND_COOLDOWN_MS - (now - existing.sentAt.getTime())
+            : 0;
+        if (realSms && existing && cooldownLeftMs > 0) {
+            const waitSec = Math.ceil(cooldownLeftMs / 1000);
+            const codeStillUsable = Boolean(existing.codeHash) &&
+                Boolean(existing.expiresAt && existing.expiresAt.getTime() > now) &&
+                existing.attempts < OTP_MAX_ATTEMPTS;
+            if (!codeStillUsable) {
+                throw new common_1.HttpException(`Please wait ${waitSec}s before requesting a new OTP`, common_1.HttpStatus.TOO_MANY_REQUESTS);
+            }
+            return {
+                otpSent: true,
+                alreadySent: true,
+                expiresAt: existing.expiresAt,
+                resendInSec: waitSec,
+                phoneHint: `******${phone.slice(-4)}`,
+            };
         }
-        const normalizedPhone = this.normalizePhone(phone);
-        if (normalizedPhone.length < 10) {
-            throw new common_1.BadRequestException('Please enter a valid 10-digit phone number');
+        const inWindow = Boolean(existing && now - existing.windowStart.getTime() < OTP_SEND_WINDOW_MS);
+        const sentInWindow = inWindow && existing ? existing.sendCount : 0;
+        if (realSms && sentInWindow >= OTP_MAX_SENDS_PER_WINDOW) {
+            throw new common_1.HttpException('Too many OTP requests for this number. Please try again after some time or call us.', common_1.HttpStatus.TOO_MANY_REQUESTS);
         }
-        const [existingAccountByEmail, existingUser] = await Promise.all([
-            this.prisma.foundationAccount.findUnique({ where: { email } }),
-            this.prisma.user.findUnique({ where: { email } }),
-        ]);
-        if (existingAccountByEmail || existingUser) {
-            throw new common_1.ConflictException('An account with this email already exists. Please login.');
+        const code = String((0, crypto_1.randomInt)(100000, 1000000));
+        const expiresAt = new Date(now + OTP_TTL_MS);
+        const data = {
+            codeHash: this.hashLoginOtp(phone, code),
+            expiresAt,
+            sentAt: new Date(now),
+            attempts: 0,
+            sendCount: sentInWindow + 1,
+            windowStart: inWindow && existing ? existing.windowStart : new Date(now),
+        };
+        await this.prisma.loginOtp.upsert({
+            where: { phone },
+            create: { phone, ...data },
+            update: data,
+        });
+        try {
+            await this.sms.sendSms(phone, `Kedar Foundation: ${code} is your OTP to log in. Do not share it with anyone. Valid 10 min.`, { templateId: process.env.SNS_TEMPLATE_ID_LOGIN_OTP || undefined });
         }
-        const existingCustomer = await this.findCustomerByPhone(phone);
-        if (existingCustomer?.foundationAccount) {
-            throw new common_1.ConflictException('A customer with this phone number already exists. Please login with your email and password.');
-        }
-        const passwordHash = await bcrypt.hash(dto.password, 10);
-        let customer;
-        let profileFromErp = false;
-        if (existingCustomer) {
-            const erpName = existingCustomer.name?.trim();
-            const erpCity = existingCustomer.city?.trim();
-            const erpState = existingCustomer.state?.trim();
-            profileFromErp = Boolean((erpName && erpName !== dto.name.trim())
-                || (erpCity && dto.city?.trim() && erpCity !== dto.city.trim())
-                || (erpState && dto.state?.trim() && erpState !== dto.state.trim()));
-            customer = await this.prisma.customer.update({
-                where: { id: existingCustomer.id },
+        catch (err) {
+            this.logger.error(`Login OTP SMS failed for ******${phone.slice(-4)}: ${err instanceof Error ? err.message : err}`);
+            await this.prisma.loginOtp.update({
+                where: { phone },
                 data: {
-                    name: erpName || dto.name.trim(),
-                    email,
-                    phone,
-                    city: erpCity || dto.city?.trim() || null,
-                    state: erpState || dto.state?.trim() || 'Gujarat',
+                    codeHash: null,
+                    expiresAt: null,
+                    sentAt: null,
+                    sendCount: sentInWindow,
                 },
             });
+            throw new common_1.ServiceUnavailableException('We could not send the OTP right now. Please try again in a moment.');
         }
-        else {
-            customer = await this.customersService.create({
-                name: dto.name.trim(),
-                email,
-                phone,
-                city: dto.city?.trim(),
-                state: dto.state?.trim() || 'Gujarat',
-                creditLimit: 0,
-            });
-        }
-        const account = await this.prisma.foundationAccount.create({
-            data: {
-                customerId: customer.id,
-                email,
-                passwordHash,
-            },
-            include: { customer: true },
-        });
-        const accessToken = this.signToken(account.id, email, customer.id);
         return {
-            accessToken,
-            user: this.toProfile(account),
-            linkedExistingCustomer: Boolean(existingCustomer),
-            profileFromErp,
+            otpSent: true,
+            alreadySent: false,
+            expiresAt,
+            resendInSec: OTP_RESEND_COOLDOWN_MS / 1000,
+            phoneHint: `******${phone.slice(-4)}`,
+            ...(this.canExposeOtp() ? { devCode: code } : {}),
         };
     }
-    async login(dto) {
-        const email = dto.email.toLowerCase().trim();
-        const account = await this.prisma.foundationAccount.findUnique({
-            where: { email },
-            include: { customer: true },
-        });
-        if (!account || !account.isActive || account.customer.isDeleted || !account.customer.isActive) {
-            throw new common_1.UnauthorizedException('Invalid credentials');
+    async verifyLoginOtp(dto) {
+        const phone = dto.phone;
+        const record = await this.prisma.loginOtp.findUnique({ where: { phone } });
+        if (!record?.codeHash || !record.expiresAt) {
+            throw new common_1.BadRequestException('Please request an OTP first');
         }
-        const valid = await bcrypt.compare(dto.password, account.passwordHash);
-        if (!valid)
-            throw new common_1.UnauthorizedException('Invalid credentials');
-        const accessToken = this.signToken(account.id, email, account.customerId);
-        return { accessToken, user: this.toProfile(account) };
+        if (record.expiresAt.getTime() < Date.now()) {
+            throw new common_1.BadRequestException('OTP expired. Please request a new one.');
+        }
+        if (record.attempts >= OTP_MAX_ATTEMPTS) {
+            throw new common_1.BadRequestException('Too many incorrect attempts. Please request a new OTP.');
+        }
+        const hash = this.hashLoginOtp(phone, dto.otp);
+        const matches = (0, crypto_1.timingSafeEqual)(Buffer.from(hash, 'hex'), Buffer.from(record.codeHash, 'hex'));
+        if (!matches) {
+            await this.prisma.loginOtp.update({
+                where: { phone },
+                data: { attempts: { increment: 1 } },
+            });
+            throw new common_1.BadRequestException('Incorrect OTP. Please check and try again.');
+        }
+        const customer = await this.findCustomerByPhone(phone);
+        if (customer &&
+            (!customer.isActive || customer.foundationAccount?.isActive === false)) {
+            throw new common_1.UnauthorizedException('This account is disabled. Please call us for help.');
+        }
+        if (!customer && !dto.name) {
+            return { needsProfile: true };
+        }
+        const claim = await this.prisma.loginOtp.updateMany({
+            where: { phone, codeHash: hash },
+            data: { codeHash: null, expiresAt: null, attempts: 0, sentAt: null },
+        });
+        if (claim.count === 0) {
+            throw new common_1.BadRequestException('This OTP was already used. Please request a new one.');
+        }
+        let account;
+        if (customer?.foundationAccount) {
+            account = {
+                id: customer.foundationAccount.id,
+                email: customer.foundationAccount.email,
+                customer,
+            };
+        }
+        else {
+            const target = customer ??
+                (await this.customersService.create({
+                    name: dto.name,
+                    phone,
+                    city: dto.city,
+                    state: dto.state || 'Gujarat',
+                    creditLimit: 0,
+                }));
+            account = await this.prisma.foundationAccount.create({
+                data: { customerId: target.id },
+                include: { customer: true },
+            });
+        }
+        return {
+            accessToken: this.signToken(account.id, account.customer.id),
+            user: this.toProfile(account),
+            isNewCustomer: !customer,
+            linkedExistingCustomer: Boolean(customer && !customer.foundationAccount),
+        };
     }
     async getProfile(accountId) {
         const account = await this.prisma.foundationAccount.findUnique({
@@ -162,6 +227,20 @@ let StoreService = class StoreService {
         });
         if (!customer)
             throw new common_1.UnauthorizedException('Customer account not found');
+        const saved = await this.addresses
+            .getOwned(customerId, dto.addressId)
+            .catch(() => null);
+        if (!saved) {
+            throw new common_1.BadRequestException('Please choose a delivery address');
+        }
+        const delivery = {
+            name: saved.name,
+            phone: saved.phone,
+            address: (0, store_addresses_service_1.addressStreetLine)(saved),
+            city: saved.city,
+            state: saved.state,
+            pincode: saved.pincode,
+        };
         const stockChecks = [];
         for (const item of dto.items) {
             const product = await this.prisma.product.findFirst({
@@ -199,6 +278,7 @@ let StoreService = class StoreService {
         const order = await this.salesService.createOrder({
             customerId,
             orderDate,
+            delivery,
             items: dto.items.map((i) => ({
                 productId: i.productId,
                 qty: Number(i.qty),
@@ -207,6 +287,15 @@ let StoreService = class StoreService {
             notes,
             sourceMessage: `${customer.name} placed a new order via Kedar Foundation website`,
         });
+        const { address, city, pincode } = delivery;
+        const remember = {};
+        if (!customer.address?.trim())
+            remember.address = `${address}, ${city} - ${pincode}`;
+        if (!customer.city?.trim())
+            remember.city = city;
+        if (Object.keys(remember).length) {
+            await this.prisma.customer.update({ where: { id: customerId }, data: remember });
+        }
         await this.notifications.notifyByModule({
             module: 'payments',
             type: 'WEBSITE_ORDER_RECEIVED',
@@ -326,13 +415,15 @@ let StoreService = class StoreService {
     }
 };
 exports.StoreService = StoreService;
-exports.StoreService = StoreService = __decorate([
+exports.StoreService = StoreService = StoreService_1 = __decorate([
     (0, common_1.Injectable)(),
     __metadata("design:paramtypes", [prisma_service_1.PrismaService,
         jwt_1.JwtService,
         customers_service_1.CustomersService,
         sales_service_1.SalesService,
         notifications_service_1.NotificationsService,
-        customer_notifications_service_1.CustomerNotificationsService])
+        customer_notifications_service_1.CustomerNotificationsService,
+        sms_service_1.SmsService,
+        store_addresses_service_1.StoreAddressesService])
 ], StoreService);
 //# sourceMappingURL=store.service.js.map
